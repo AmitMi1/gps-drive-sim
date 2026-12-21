@@ -31,7 +31,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -158,9 +157,19 @@ fun RoutePlanningCard(enabled: Boolean, input: RouteInputState) {
 
     Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("Route", fontWeight = FontWeight.Bold)
+            TitleWithInfo(
+                "Route",
+                "The route is the path the simulated car follows. First choose a start and a destination: tap " +
+                    "the map, search for a place, or type coordinates. Then turn them into a route:\n" +
+                    "• Route by road follows real streets, from an online routing service (OSRM). Needs internet.\n" +
+                    "• Straight line goes directly from start to destination, ignoring roads. Works offline; " +
+                    "handy for quick tests.\n" +
+                    "• Import GPX drives a track file (.gpx), for example one recorded by a fitness or tracking " +
+                    "app, or exported from a mapping website.\n" +
+                    "The route cannot be changed while driving.",
+            )
             PlaceSearch(enabled = enabled && !busy, input = input, settings = settings)
-            Text("Map tap sets:", style = MaterialTheme.typography.bodySmall)
+            Text("Tapping the map sets the:", style = MaterialTheme.typography.bodySmall)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 FilterChip(
                     selected = input.tapTarget == TapTarget.Start,
@@ -178,7 +187,7 @@ fun RoutePlanningCard(enabled: Boolean, input: RouteInputState) {
             OutlinedTextField(
                 value = startText,
                 onValueChange = { input.startText = it },
-                label = { Text("Start (lat, lon)") },
+                label = { Text("Start (latitude, longitude)") },
                 placeholder = { Text("32.0700, 34.7800") },
                 isError = startText.isNotBlank() && start == null,
                 singleLine = true,
@@ -189,12 +198,19 @@ fun RoutePlanningCard(enabled: Boolean, input: RouteInputState) {
             OutlinedTextField(
                 value = destText,
                 onValueChange = { input.destText = it },
-                label = { Text("Destination (lat, lon)") },
+                label = { Text("Destination (latitude, longitude)") },
                 placeholder = { Text("32.0950, 34.7900") },
                 isError = destText.isNotBlank() && dest == null,
                 singleLine = true,
                 enabled = enabled && !busy,
                 modifier = Modifier.fillMaxWidth(),
+            )
+            MoreInfo(
+                "How to get coordinates",
+                "Two numbers in decimal degrees, separated by a comma: latitude (north–south) first, then " +
+                    "longitude (east–west). Example: 32.0700, 34.7800 is in Tel Aviv. In Google Maps, long-press " +
+                    "a spot and its coordinates appear at the top; copy them here. Tapping the map or choosing a " +
+                    "search result fills these fields for you. A field turns red when it cannot be read.",
             )
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(enabled = enabled && !busy && start != null && dest != null, onClick = ::routeByRoad) { Text("Route by road") }
@@ -219,10 +235,14 @@ fun RoutePlanningCard(enabled: Boolean, input: RouteInputState) {
 
             val route = selected
             if (route == null) {
-                Text("No route selected.", style = MaterialTheme.typography.bodySmall)
+                Text(
+                    if (start == null || dest == null) "No route yet. Choose a start and a destination first."
+                    else "No route yet. Press Route by road or Straight line.",
+                    style = MaterialTheme.typography.bodySmall,
+                )
             } else {
                 Text("Selected: ${route.name}", style = MaterialTheme.typography.bodyMedium)
-                Text(routeSummary(route.source, route.lengthMeters, route.points.size, route.estimatedDurationSeconds, route.hasElevation),
+                Text(routeSummary(route.source, route.lengthMeters, route.estimatedDurationSeconds, route.hasElevation),
                     style = MaterialTheme.typography.bodySmall)
                 if (route.source == RouteSource.Road) {
                     // Attribution requested by the OSRM demo server's usage policy.
@@ -230,22 +250,34 @@ fun RoutePlanningCard(enabled: Boolean, input: RouteInputState) {
                 }
             }
 
-            OutlinedTextField(
-                value = serverUrl,
-                onValueChange = { serverUrl = it },
-                label = { Text("OSRM server URL") },
-                isError = OsrmRouter.normalizeBaseUrl(serverUrl) == null,
-                supportingText = {
-                    Text(
-                        if (serverUrl.trim().trimEnd('/') == OsrmRouter.DEMO_SERVER)
-                            "Public demo server: light use only, car profile, no uptime guarantee."
-                        else "Your own OSRM server.",
-                    )
-                },
-                singleLine = true,
-                enabled = enabled && !busy,
-                modifier = Modifier.fillMaxWidth(),
-            )
+            var advanced by rememberSaveable { mutableStateOf(false) }
+            TextButton(onClick = { advanced = !advanced }) {
+                Text(if (advanced) "Hide routing server setting" else "Routing server (advanced)")
+            }
+            if (advanced) {
+                Text(
+                    "Route by road asks an OSRM routing server for the way along streets. The default is the free " +
+                        "public demo server: fine for occasional routes, but it can be slow or refuse requests when " +
+                        "busy, and it is not meant for heavy use. If you run your own OSRM server, enter its address.",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+                OutlinedTextField(
+                    value = serverUrl,
+                    onValueChange = { serverUrl = it },
+                    label = { Text("OSRM server URL") },
+                    isError = OsrmRouter.normalizeBaseUrl(serverUrl) == null,
+                    supportingText = {
+                        Text(
+                            if (serverUrl.trim().trimEnd('/') == OsrmRouter.DEMO_SERVER)
+                                "Public demo server (default): light use only, may be down at times."
+                            else "Your own OSRM server.",
+                        )
+                    },
+                    singleLine = true,
+                    enabled = enabled && !busy,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
         }
     }
 }
@@ -281,7 +313,8 @@ private fun PlaceSearch(enabled: Boolean, input: RouteInputState, settings: AppS
     OutlinedTextField(
         value = query,
         onValueChange = { query = it },
-        label = { Text("Search place") },
+        label = { Text("Search for a place") },
+        placeholder = { Text("e.g. Dizengoff Center, Tel Aviv") },
         singleLine = true,
         enabled = enabled,
         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
@@ -309,14 +342,15 @@ private fun PlaceSearch(enabled: Boolean, input: RouteInputState, settings: AppS
     }
 }
 
-private fun routeSummary(source: RouteSource, meters: Double, points: Int, duration: Double?, elevation: Boolean): String {
+private fun routeSummary(source: RouteSource, meters: Double, duration: Double?, elevation: Boolean): String {
     val kind = when (source) {
-        RouteSource.Road -> "road (OSRM)"
+        RouteSource.Road -> "along roads"
         RouteSource.StraightLine -> "straight line"
-        RouteSource.Gpx -> "GPX"
+        RouteSource.Gpx -> "from a GPX file"
     }
-    val eta = duration?.let { String.format(Locale.US, ", OSRM estimate %d min", (it / 60).toInt()) } ?: ""
-    val ele = if (elevation) ", with elevation" else ""
-    return String.format(Locale.US, "%.2f km, %d points, %s%s%s", meters / 1000, points, kind, eta, ele)
+    // OSRM's estimate assumes normal road speeds, not the target speed set below.
+    val eta = duration?.let { String.format(Locale.US, " · about %d min at normal road speeds", ((it + 59) / 60).toInt()) } ?: ""
+    val ele = if (elevation) " · includes elevation" else ""
+    return String.format(Locale.US, "%.2f km %s%s%s", meters / 1000, kind, eta, ele)
 }
 

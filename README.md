@@ -22,7 +22,7 @@ nothing to hide that.
 
 Set the start and destination in any of three ways, then pick how to connect them:
 
-- **Map tap:** choose *Map tap sets: Start* or *Destination* and tap the map. After the start is set, the
+- **Map tap:** choose *Tapping the map sets the: Start* or *Destination* and tap the map. After the start is set, the
   next tap sets the destination. Map taps are ignored while driving.
 - **Place search:** type a place and press *Search* (see the search policy below). Each result has
   *Set as start* and *Set as destination*.
@@ -49,7 +49,7 @@ server's Retry-After before trying again.
 
 To self-host, run OSRM (for example the `osrm/osrm-backend` Docker image with an extract from
 [Geofabrik](https://download.geofabrik.de/)) and enter its URL, such as `http://192.168.0.10:5000`, in the
-*OSRM server URL* field. Errors are shown in plain words with buttons to fall back to a straight line or a
+*OSRM server URL* field (under *Routing server (advanced)* in the route card). Errors are shown in plain words with buttons to fall back to a straight line or a
 GPX file.
 
 ### Map
@@ -78,21 +78,28 @@ All of these apply while driving; the service picks them up on its next update.
   notification has Pause/Resume and Stop buttons.
 - **Target speed:** −5 / +5 buttons and a slider, 0–250 km/h. The car accelerates and brakes at about
   2 m/s² toward it and stops smoothly at the destination.
-- **Slow down in curves** (on by default): the speed is capped where the route bends, so the sideways
+- **Slow down for bends** (on by default): the speed is capped where the route bends, so the sideways
   acceleration stays under 2.5 m/s²; the car brakes before the bend.
-- **Time multiplier** 1×, 2×, 5×, 10× (default 1×, never saved). Above 1× a red warning is shown: the car
+- **Fast-forward** (time multiplier) 1×, 2×, 5×, 10× (default 1×, never saved). Above 1× a red warning is shown: the car
   covers ground faster than the speed it reports, so positions and speeds no longer match.
-- **Update rate** 1–5 Hz, **reported accuracy** 1–50 m (default 1 Hz, 5 m).
+- **Location updates per second** 1–5 Hz, **reported accuracy** 1–50 m (default 1 Hz, 5 m).
 
-The status card shows position, speed, distance done and left, driving time, ETA (at the current
-settings, in real time), and the speed limit of a bend ahead.
+The *Drive status* card shows position, speed, heading, distance driven and left, driving time, time to
+destination (at the current settings, in real time), and the speed of a bend ahead.
+
+## Help in the app
+
+Section titles and settings that need more than a label have a small **i** button that opens a short
+explanation in plain words (what it does, typical values, what it does not do). The setup card for the
+mock location app has a *Can't find it?* link explaining how to turn on Developer options, and the
+coordinate fields have *How to get coordinates*.
 
 ## GPS noise and test scenarios
 
 - **GPS noise** (off by default): a slider from 0 to 20 m. The error drifts slowly (correlated over
   about 10 s), like a real receiver's, instead of jumping at every fix. Speed and bearing stay exact.
-- **Scenarios**, triggered while driving, one at a time (a new one replaces the active one; *Cancel*
-  ends it):
+- **Scenarios**, triggered while driving, one at a time (a new one replaces the active one; *End it*
+  stops it):
   - **Signal gap:** no fixes for N seconds; the car keeps driving, so the next fix is further on.
   - **Accuracy degradation:** for N seconds the reported accuracy is M metres and the position error
     grows to match.

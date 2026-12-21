@@ -48,25 +48,26 @@ should rely on mirroring).
 
 **Drive controls** (live, while driving)
 - Target speed in km/h: large readout, −5 / +5 buttons and a slider (0–250).
-- "Slow down in curves" switch (keeps sideways acceleration under 2.5 m/s²); when it is limiting,
+- "Slow down for bends" switch (keeps sideways acceleration under 2.5 m/s²); when it is limiting,
   show the curve speed limit ahead.
-- Time multiplier 1× / 2× / 5× / 10×: off (1×) by default. When above 1× it must be impossible to
+- Fast-forward (time multiplier) 1× / 2× / 5× / 10×: off (1×) by default. When above 1× it must be impossible to
   miss: the published speed and times are no longer real time.
-- Output: update rate 1–5 Hz chips; reported accuracy in metres (slider).
+- Location updates per second (1–5 Hz chips); reported accuracy in metres (slider).
 
 **Test scenarios** (secondary, for advanced testing)
 - GPS noise: everyday position jitter, 0–20 m (0 = off).
 - One-shot scenarios, each with its own value and a Trigger button: Signal gap (N seconds without
   fixes), Accuracy degradation (N seconds at M metres), Position jump (one fix N metres off),
   Standstill (stop for N seconds, then drive on).
-- Only one active at a time: show which one is active, a countdown, and Cancel.
+- Only one active at a time: show which one is active, a countdown, and "End it".
 
 **Live status**
 - Speed now, target speed, distance done / left, driving time, ETA, position, bearing, accuracy,
-  fixes published, whether the last fix was held back (signal gap).
+  locations sent, whether the last location was held back (signal gap).
 - Which providers are being fed: GPS + network test providers, Google fused provider (may be
   unavailable without Google Play services).
-- "Read back": the location the phone's GPS provider reports back, with "Flagged as mock: yes".
+- "Check: what other apps see": the location the phone's GPS provider reports back, with
+  "Marked as simulated: yes".
   This is an honest verification panel, not a hiding feature.
 
 **Setup and blocking problems** (must be very clear, with a direct action)
@@ -77,6 +78,11 @@ should rely on mirroring).
 
 **Notification** (system notification while driving, design its content)
 - Speed, distance left, active scenario, with Pause/Resume and Stop actions.
+
+**Help**
+- Most titles and settings have a small "i" button that opens a plain-words explanation inline
+  (what it does, typical values, what it does not do). Keep a consistent, unobtrusive way to get
+  more help on any control; the texts are written for people who do not know GPS or Android testing.
 
 ## What I want from you
 

@@ -18,7 +18,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.amitmi1.gpsdrivesim.service.DriveSettings
@@ -36,7 +35,12 @@ fun DriveControlsCard() {
 
     Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text("Speed", fontWeight = FontWeight.Bold)
+            TitleWithInfo(
+                "Target speed",
+                "The speed the car tries to drive at. It speeds up and slows down gradually, like a normal " +
+                    "driver (0 to 100 km/h in about 14 seconds), slows for sharp bends if that option is on, and " +
+                    "stops smoothly at the destination. You can change it while driving; 0 makes the car stop and wait.",
+            )
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 FilledTonalButton(onClick = { SimControls.update { it.copy(targetSpeedKmh = it.targetSpeedKmh - 5) } }) { Text("−5") }
                 Text(
@@ -50,19 +54,27 @@ fun DriveControlsCard() {
                 onValueChange = { v -> SimControls.update { it.copy(targetSpeedKmh = v.roundToInt().toDouble()) } },
                 valueRange = 0f..DriveSettings.MAX_SPEED_KMH.toFloat(),
             )
-            Text(
-                "The car accelerates and brakes at about 2 m/s² toward this speed, and stops smoothly at the destination.",
-                style = MaterialTheme.typography.bodySmall,
-            )
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
                 Column(Modifier.weight(1f)) {
-                    Text("Slow down in curves")
-                    Text("Keeps sideways acceleration under 2.5 m/s².", style = MaterialTheme.typography.bodySmall)
+                    TitleWithInfo(
+                        "Slow down for bends",
+                        "When on, the car brakes before sharp bends and speeds up again after them, like a real " +
+                            "driver (it keeps the sideways force below 2.5 m/s²). Turn it off to hold the exact target " +
+                            "speed everywhere, for example to test speed warnings.",
+                        bold = false,
+                    )
+                    Text("Instead of taking sharp turns at full speed.", style = MaterialTheme.typography.bodySmall)
                 }
                 Switch(checked = s.slowInCurves, onCheckedChange = { v -> SimControls.update { it.copy(slowInCurves = v) } })
             }
 
-            Text("Time multiplier", fontWeight = FontWeight.Bold)
+            TitleWithInfo(
+                "Fast-forward",
+                "Plays the drive faster than real time, to get far along the route quickly. At 10× the car really " +
+                    "moves ten times faster, but the speed it reports stays the target speed, so the movement and " +
+                    "the speed do not match. Apps that compare them may react strangely. Use 1× (real time) for " +
+                    "any test whose result matters. It goes back to 1× every time the app starts.",
+            )
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 DriveSettings.MULTIPLIERS.forEach { m ->
                     FilterChip(
@@ -76,16 +88,19 @@ fun DriveControlsCard() {
                 Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)) {
                     Text(
                         "FAST-FORWARD ${s.timeMultiplier}×: the car moves ${s.timeMultiplier} times faster than the " +
-                            "speed it reports. Positions and speeds no longer match, so apps that check this will " +
-                            "see unrealistic data. Use 1× for realistic tests.",
+                            "speed it reports, so other apps see unrealistic data. Switch back to 1× for real tests.",
                         modifier = Modifier.padding(8.dp),
                         style = MaterialTheme.typography.bodySmall,
                     )
                 }
             }
 
-            Text("Output", fontWeight = FontWeight.Bold)
-            Text("Update rate", style = MaterialTheme.typography.bodySmall)
+            TitleWithInfo(
+                "Location updates per second",
+                "How often a new location is sent to the phone. A phone's GPS normally reports once per second " +
+                    "(1 Hz), which is what most apps expect. Higher rates (up to 5 Hz) help test apps that ask for " +
+                    "faster updates.",
+            )
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 DriveSettings.HZ_RANGE.forEach { hz ->
                     FilterChip(
@@ -95,7 +110,14 @@ fun DriveControlsCard() {
                     )
                 }
             }
-            Text(String.format(Locale.US, "Reported accuracy: %.0f m", s.accuracyMeters), style = MaterialTheme.typography.bodySmall)
+            TitleWithInfo(
+                String.format(Locale.US, "Reported accuracy: %.0f m", s.accuracyMeters),
+                "Every location carries an accuracy value: the radius in which the true position should lie (the " +
+                    "pale circle around the dot in map apps). This setting only changes that number; the locations " +
+                    "stay exactly on the route. To make them really wander, use GPS noise below. Good outdoor GPS " +
+                    "is about 3 to 5 m.",
+                bold = false,
+            )
             Slider(
                 value = s.accuracyMeters,
                 onValueChange = { v -> SimControls.update { it.copy(accuracyMeters = v.roundToInt().toFloat()) } },

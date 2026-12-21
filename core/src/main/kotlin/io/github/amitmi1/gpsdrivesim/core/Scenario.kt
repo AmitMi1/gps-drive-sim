@@ -47,7 +47,7 @@ class ScenarioEngine(private val jitter: GpsJitter = GpsJitter()) {
         get() = when (val s = active) {
             null -> null
             is Scenario.SignalGap -> ScenarioStatus("Signal gap", s.seconds - elapsed)
-            is Scenario.AccuracyDegradation -> ScenarioStatus("Accuracy ${s.accuracyMeters.toInt()} m", s.seconds - elapsed)
+            is Scenario.AccuracyDegradation -> ScenarioStatus("Poor accuracy (${s.accuracyMeters.toInt()} m)", s.seconds - elapsed)
             is Scenario.PositionJump -> ScenarioStatus("Position jump", null)
             is Scenario.Standstill -> ScenarioStatus(if (holding) "Standstill" else "Braking to standstill", if (holding) s.seconds - elapsed else null)
         }

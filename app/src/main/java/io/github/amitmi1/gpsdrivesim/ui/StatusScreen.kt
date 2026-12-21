@@ -46,6 +46,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LifecycleResumeEffect
@@ -53,6 +54,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.amitmi1.gpsdrivesim.MockLocationAppCheck
 import io.github.amitmi1.gpsdrivesim.core.GeoPoint
 import io.github.amitmi1.gpsdrivesim.route.RouteStore
+import io.github.amitmi1.gpsdrivesim.service.FusedStatus
 import io.github.amitmi1.gpsdrivesim.service.SimControls
 import io.github.amitmi1.gpsdrivesim.service.SimError
 import io.github.amitmi1.gpsdrivesim.service.SimPhase
@@ -124,26 +126,40 @@ fun StatusScreen() {
             ) {
                 Text("GPS Drive Sim", style = MaterialTheme.typography.headlineSmall)
                 Text(
-                    if (running) "Driving. Speed and output settings apply right away."
-                    else "Tap the map, search a place or type coordinates; pick a route; then Start.",
+                    if (running) "Driving. Changes below apply right away. Switch to the app you are testing: " +
+                        "the drive keeps going in the background, also with the screen off."
+                    else "Makes this phone believe it is driving along a route, to test navigation and driving " +
+                        "apps without leaving your desk.\n" +
+                        "1. Choose a start and a destination.  2. Make a route.  3. Press Start, then open the " +
+                        "app you want to test.",
                     style = MaterialTheme.typography.bodySmall,
                 )
 
-                if (!mockAppSelected || state.error == SimError.NotMockLocationApp && state.phase == SimPhase.Error) {
+                val lostMockApp = state.error == SimError.NotMockLocationApp && state.phase == SimPhase.Error
+                if (!mockAppSelected || lostMockApp) {
                     ErrorCard(
-                        title = "Not selected as mock location app",
-                        body = "Open Developer options > Select mock location app and choose GPS Drive Sim.",
+                        title = if (lostMockApp && mockAppSelected) "The drive stopped: Android refused the simulated location"
+                        else if (lostMockApp) "The drive stopped: another app is now the mock location app"
+                        else "One-time setup: choose GPS Drive Sim as the mock location app",
+                        body = "Android only accepts simulated locations from one app, chosen in Developer options. " +
+                            "Tap the button, find \u201cSelect mock location app\u201d and choose GPS Drive Sim.",
+                        info = "Don't see Developer options? Turn them on: Settings > About phone > Software " +
+                            "information > tap \u201cBuild number\u201d seven times (on some phones Build number is " +
+                            "directly under About phone). Developer options then appear at the bottom of Settings.",
                         action = "Open Developer options",
                         onAction = { context.startActivity(MockLocationAppCheck.developerOptionsIntent()) },
                     )
                 }
                 if (state.phase == SimPhase.Error && state.error != SimError.NotMockLocationApp) {
-                    ErrorCard(
-                        title = "Simulation stopped: ${state.error}",
-                        body = state.errorDetail ?: "",
-                        action = null,
-                        onAction = {},
-                    )
+                    val (title, body) = when (state.error) {
+                        SimError.MissingLocationPermission -> "The drive needs location permission" to
+                            "Android only lets an app run a location service if it has location permission. " +
+                            "Press Start again and allow location."
+                        SimError.NoRoute -> "No route chosen" to "Make a route first, then press Start."
+                        else -> "The drive stopped unexpectedly" to
+                            ("Press Start to try again." + (state.errorDetail?.let { "\nDetails: $it" } ?: ""))
+                    }
+                    ErrorCard(title = title, body = body, info = null, action = null, onAction = {})
                 }
 
                 RoutePlanningCard(enabled = !running, input = input)
@@ -174,48 +190,78 @@ fun StatusScreen() {
                         onClick = { SimControls.requestRestart() },
                     ) { Text("Restart") }
                 }
+                if (!running && selectedRoute == null) {
+                    Text("Start becomes available once there is a route.", style = MaterialTheme.typography.bodySmall)
+                }
 
                 DriveControlsCard()
 
                 TestScenariosCard(running = state.phase == SimPhase.Running, active = state.scenario?.takeIf { running })
 
-                InfoCard("Simulation") {
-                    Line("State", if (state.paused && state.phase == SimPhase.Running) "Paused" else state.phase.name)
+                InfoCard(
+                    "Drive status",
+                    "What the simulated car is doing right now. These are its true values: with GPS noise or a " +
+                        "test scenario on, the locations other apps receive differ from them on purpose.",
+                ) {
+                    Line("State", when {
+                        state.paused && state.phase == SimPhase.Running -> "Paused"
+                        state.phase == SimPhase.Running -> "Driving"
+                        state.phase == SimPhase.Arrived -> "Arrived (stays here until you press Stop)"
+                        state.phase == SimPhase.Error -> "Stopped by a problem"
+                        else -> "Not driving"
+                    })
                     if (running) state.routeName?.let { Line("Route", it) }
                     val fix = state.fix
                     if (fix != null) {
                         Line("Position", String.format(Locale.US, "%.6f, %.6f", fix.lat, fix.lon))
                         Line("Speed", String.format(Locale.US, "%.1f km/h (target %.0f)", fix.speedMps * 3.6, state.targetSpeedKmh))
-                        Line("Bearing", String.format(Locale.US, "%.1f°", fix.bearingDeg))
-                        Line("Done / left", String.format(Locale.US, "%.2f / %.2f km", fix.distanceDoneMeters / 1000, fix.distanceLeftMeters / 1000))
+                        Line("Heading", String.format(Locale.US, "%s (%.0f°)", compass(fix.bearingDeg), fix.bearingDeg))
+                        Line("Driven / left", String.format(Locale.US, "%.2f / %.2f km", fix.distanceDoneMeters / 1000, fix.distanceLeftMeters / 1000))
                         Line("Driving time", formatDuration(fix.elapsedSeconds))
-                        Line("ETA", state.etaSeconds?.let { formatDuration(it) } ?: if (state.paused || state.targetSpeedKmh == 0.0) "stopped" else "…")
-                        state.curveLimitKmh?.let { Line("Curve ahead", String.format(Locale.US, "limit %.0f km/h", it)) }
-                        if (state.timeMultiplier > 1) Line("Time multiplier", "${state.timeMultiplier}× (fast-forward)")
+                        Line("Time to destination", state.etaSeconds?.let { formatDuration(it) } ?: if (state.paused || state.targetSpeedKmh == 0.0) "not moving" else "calculating…")
+                        state.curveLimitKmh?.let { Line("Bend ahead", String.format(Locale.US, "slowing to %.0f km/h", it)) }
+                        if (state.timeMultiplier > 1) Line("Fast-forward", "${state.timeMultiplier}× (not real time)")
                         if (state.noiseMeters > 0f) Line("GPS noise", String.format(Locale.US, "±%.0f m", state.noiseMeters))
-                        state.scenario?.let { Line("Scenario", it.label) }
-                        if (!state.lastFixPublished) Line("Output", "no fixes (signal gap)")
+                        state.scenario?.let { Line("Test scenario", it.label) }
+                        if (!state.lastFixPublished) Line("Locations", "held back (signal gap)")
                     }
-                    Line("Fixes published", state.fixesPublished.toString())
-                    Line("Update rate", "${state.updateHz} Hz, accuracy ${state.accuracyMeters} m")
+                    Line("Locations sent", state.fixesPublished.toString())
+                    Line("Updates", String.format(Locale.US, "%d per second, accuracy %.0f m", state.updateHz, state.accuracyMeters))
                 }
 
-                InfoCard("Mock providers") {
-                    Line("Mock location app", if (mockAppSelected) "selected" else "NOT selected")
-                    Line("Location permission", if (hasLocationPermission) "granted" else "not granted")
-                    Line("GPS + network test providers", if (running) "active" else "off")
-                    Line("Google fused provider", state.fusedStatus.name)
+                InfoCard(
+                    "Where the locations go",
+                    "Apps get their location from different sources. GPS Drive Sim feeds all of them: the GPS " +
+                        "source, the network source (Wi-Fi and cell towers), and Google's fused location, which " +
+                        "most apps use and which needs Google Play services. If an app does not move with the " +
+                        "drive, check that Google fused location says \u201creceiving the drive\u201d.",
+                ) {
+                    Line("Mock location app", if (mockAppSelected) "GPS Drive Sim" else "NOT this app")
+                    Line("Location permission", if (hasLocationPermission) "granted" else "not granted yet")
+                    Line("GPS and network", if (running) "receiving the drive" else "off")
+                    Line("Google fused location", when (state.fusedStatus) {
+                        FusedStatus.Off -> "off"
+                        FusedStatus.Starting -> "starting…"
+                        FusedStatus.Active -> "receiving the drive"
+                        FusedStatus.Unavailable -> "not available (no Google Play services)"
+                        FusedStatus.Failed -> "failed: apps using it won't see the drive"
+                    })
                 }
 
-                InfoCard("Read back from GPS provider") {
+                InfoCard(
+                    "Check: what other apps see",
+                    "The location Android's GPS reports right now, read the same way any other app reads it. " +
+                        "If it moves with the car, the drive is reaching other apps. \u201cMarked as simulated\u201d " +
+                        "is Android's own mock flag: apps can always check it, and GPS Drive Sim does not hide it.",
+                ) {
                     val l = readBack
                     if (l == null) {
-                        Text("No location received yet.")
+                        Text(if (running) "Waiting for the first location…" else "Start a drive to see it here.")
                     } else {
                         Line("Position", String.format(Locale.US, "%.6f, %.6f", l.latitude, l.longitude))
                         Line("Speed", String.format(Locale.US, "%.1f km/h", l.speed * 3.6))
-                        Line("Accuracy", "${l.accuracy} m")
-                        Line("Flagged as mock", isMock(l).toString())
+                        Line("Accuracy", String.format(Locale.US, "%.0f m", l.accuracy))
+                        Line("Marked as simulated", if (isMock(l)) "yes" else "no")
                     }
                 }
             }
@@ -246,17 +292,17 @@ private fun rememberGpsReadBack(enabled: Boolean): Location? {
 }
 
 @Composable
-private fun InfoCard(title: String, content: @Composable () -> Unit) {
+private fun InfoCard(title: String, info: String, content: @Composable () -> Unit) {
     Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(title, fontWeight = FontWeight.Bold)
+            TitleWithInfo(title, info)
             content()
         }
     }
 }
 
 @Composable
-private fun ErrorCard(title: String, body: String, action: String?, onAction: () -> Unit) {
+private fun ErrorCard(title: String, body: String, info: String?, action: String?, onAction: () -> Unit) {
     Card(
         Modifier.fillMaxWidth(),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer),
@@ -264,6 +310,7 @@ private fun ErrorCard(title: String, body: String, action: String?, onAction: ()
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(title, fontWeight = FontWeight.Bold)
             if (body.isNotEmpty()) Text(body)
+            if (info != null) MoreInfo("Can't find it?", info)
             if (action != null) Button(onClick = onAction) { Text(action) }
         }
     }
@@ -272,8 +319,8 @@ private fun ErrorCard(title: String, body: String, action: String?, onAction: ()
 @Composable
 private fun Line(label: String, value: String) {
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-        Text(label)
-        Text(value)
+        Text(label, Modifier.padding(end = 12.dp))
+        Text(value, Modifier.weight(1f), textAlign = TextAlign.End)
     }
 }
 
@@ -283,6 +330,10 @@ private fun hasLocationPermission(context: Context) =
 
 @Suppress("DEPRECATION")
 private fun isMock(l: Location) = if (Build.VERSION.SDK_INT >= 31) l.isMock else l.isFromMockProvider
+
+/** Compass direction for a bearing in degrees: N, NE, E, … */
+private fun compass(deg: Double): String =
+    listOf("N", "NE", "E", "SE", "S", "SW", "W", "NW")[(((deg % 360 + 360) % 360 + 22.5) / 45).toInt() % 8]
 
 private fun formatDuration(seconds: Double): String {
     val s = seconds.toLong()

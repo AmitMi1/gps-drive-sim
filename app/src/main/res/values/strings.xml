@@ -2,7 +2,7 @@
 <resources>
     <string name="app_name">GPS Drive Sim</string>
     <string name="channel_name">Simulated drive</string>
-    <string name="notification_title">Simulating a drive</string>
+    <string name="notification_title">Simulated drive: this phone&apos;s location is mocked</string>
     <string name="action_stop">Stop</string>
     <string name="action_pause">Pause</string>
     <string name="action_resume">Resume</string>
