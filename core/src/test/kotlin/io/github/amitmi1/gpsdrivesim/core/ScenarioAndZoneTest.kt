@@ -116,8 +116,11 @@ class ScenarioAndZoneTest {
         }
         // Braking from ~13.9 m/s at 2 m/s² takes about 7 s, never harder.
         for (i in 1 until speeds.size) assertTrue(speeds[i - 1] - speeds[i] <= 2.0 + 1e-6)
-        val stopped = speeds.count { it < 0.01 }
-        assertTrue("stood still $stopped s", stopped in 10..12)
+        // Fixes at standstill span exactly the requested 10 s (11 fixes at 1 s steps).
+        val first = speeds.indexOfFirst { it < 0.01 }
+        val last = speeds.indexOfLast { it < 0.01 }
+        assertEquals("stood still from fix $first to $last", 10, last - first)
+        assertEquals(11, speeds.count { it < 0.01 })
         assertTrue("did not drive on", speeds.last() > 10.0)
         assertNull(engine.status)
     }

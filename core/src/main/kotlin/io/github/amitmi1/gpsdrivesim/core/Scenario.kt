@@ -86,10 +86,13 @@ class ScenarioEngine(private val jitter: GpsJitter = GpsJitter()) {
                 active = null
             }
             is Scenario.Standstill -> {
-                if (!holding && fix.speedMps < 0.05) holding = true
+                // Count from the first fix at standstill: the step that brought the car to a stop
+                // was still partly moving, so it does not count toward the standing time.
                 if (holding) {
                     elapsed += simDtSeconds
                     if (elapsed >= s.seconds) active = null
+                } else if (fix.speedMps < 0.05) {
+                    holding = true
                 }
                 if (fix.arrived) active = null
             }

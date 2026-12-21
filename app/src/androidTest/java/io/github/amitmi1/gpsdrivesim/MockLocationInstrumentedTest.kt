@@ -359,13 +359,20 @@ class MockLocationInstrumentedTest {
         assertTrue(fixes.all(::isMock))
     }
 
+    @SuppressLint("MissingPermission")
     @Test
     fun signalGapStopsFixesThenTheyResume() {
         setMockLocationApp(allowed = true)
         startDrive()
-        SystemClock.sleep(2_000)
+        // Listen from before the gap, so that the fix before it and the one after are both seen.
+        val received = Collections.synchronizedList(mutableListOf<Location>())
+        val listener = LocationListener { received.add(it) }
+        locationManager.requestLocationUpdates(LocationManager.GPS_PROVIDER, 0L, 0f, listener, Looper.getMainLooper())
+        SystemClock.sleep(3_000)
         SimControls.trigger(Scenario.SignalGap(5.0))
-        val fixes = collectPlatformFixes(LocationManager.GPS_PROVIDER, durationMs = 10_000)
+        SystemClock.sleep(9_000)
+        locationManager.removeUpdates(listener)
+        val fixes = received.toList()
         val gaps = (1 until fixes.size).map { (fixes[it].elapsedRealtimeNanos - fixes[it - 1].elapsedRealtimeNanos) / 1e9 }
         assertTrue("no gap of about 5 s: $gaps", gaps.any { it in 4.5..7.0 })
         assertTrue("fixes did not resume", fixes.size >= 3)
