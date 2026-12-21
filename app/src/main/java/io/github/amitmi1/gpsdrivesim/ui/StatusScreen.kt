@@ -12,6 +12,9 @@ import android.os.Looper
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -22,6 +25,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -32,7 +37,9 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -41,14 +48,16 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.amitmi1.gpsdrivesim.MockLocationAppCheck
+import io.github.amitmi1.gpsdrivesim.core.GeoPoint
 import io.github.amitmi1.gpsdrivesim.route.RouteStore
+import io.github.amitmi1.gpsdrivesim.service.SimControls
 import io.github.amitmi1.gpsdrivesim.service.SimError
 import io.github.amitmi1.gpsdrivesim.service.SimPhase
 import io.github.amitmi1.gpsdrivesim.service.SimRepository
 import io.github.amitmi1.gpsdrivesim.service.SimulationService
 import java.util.Locale
 
-/** Step 2 screen: start/stop the hard-coded drive and show what is being published. */
+/** Main screen: map, route input, playback and speed controls, and what is being published. */
 @Composable
 fun StatusScreen() {
     val context = LocalContext.current
@@ -74,19 +83,42 @@ fun StatusScreen() {
     val selectedRoute by RouteStore.selected.collectAsStateWithLifecycle()
     val running = state.phase == SimPhase.Running || state.phase == SimPhase.Arrived
     val readBack = rememberGpsReadBack(enabled = running && hasLocationPermission)
+    val input = rememberRouteInputState()
+    var followCar by rememberSaveable { mutableStateOf(true) }
+    val car = state.fix?.takeIf { running }?.let { GeoPoint(it.lat, it.lon) }
 
     MaterialTheme {
         Surface(Modifier.fillMaxSize()) {
+          Column(Modifier.safeDrawingPadding()) {
+            // The map stays outside the scrolling area, so dragging it pans the map, not the page.
+            Box(Modifier.fillMaxWidth().height(300.dp)) {
+                RouteMap(
+                    modifier = Modifier.fillMaxSize(),
+                    route = selectedRoute?.points,
+                    start = input.start,
+                    destination = input.destination,
+                    car = car,
+                    followCar = followCar && car != null,
+                    onTap = { p -> if (!running) input.setFromMap(p) },
+                )
+                FilterChip(
+                    selected = followCar,
+                    onClick = { followCar = !followCar },
+                    label = { Text("Follow car") },
+                    modifier = Modifier.align(Alignment.TopEnd).padding(8.dp),
+                )
+            }
             Column(
                 Modifier
-                    .safeDrawingPadding()
+                    .weight(1f)
                     .verticalScroll(rememberScrollState())
                     .padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 Text("GPS Drive Sim", style = MaterialTheme.typography.headlineSmall)
                 Text(
-                    "Step 3 test build: choose a route, then Start. Drives at 50 km/h.",
+                    if (running) "Driving. Speed and output settings apply right away."
+                    else "Tap the map, search a place or type coordinates; pick a route; then Start.",
                     style = MaterialTheme.typography.bodySmall,
                 )
 
@@ -107,12 +139,13 @@ fun StatusScreen() {
                     )
                 }
 
-                RoutePlanningCard(enabled = !running)
+                RoutePlanningCard(enabled = !running, input = input)
 
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Button(
                         enabled = !running && selectedRoute != null,
                         onClick = {
+                            SimControls.resetPlayback()
                             val permissions = buildList {
                                 add(Manifest.permission.ACCESS_FINE_LOCATION)
                                 add(Manifest.permission.ACCESS_COARSE_LOCATION)
@@ -121,14 +154,24 @@ fun StatusScreen() {
                             permissionLauncher.launch(permissions.toTypedArray())
                         },
                     ) { Text("Start") }
+                    FilledTonalButton(
+                        enabled = state.phase == SimPhase.Running,
+                        onClick = { SimControls.setPaused(!state.paused) },
+                    ) { Text(if (state.paused) "Resume" else "Pause") }
                     OutlinedButton(
                         enabled = running,
                         onClick = { context.startService(SimulationService.stopIntent(context)) },
                     ) { Text("Stop") }
+                    OutlinedButton(
+                        enabled = running,
+                        onClick = { SimControls.requestRestart() },
+                    ) { Text("Restart") }
                 }
 
+                DriveControlsCard()
+
                 InfoCard("Simulation") {
-                    Line("State", state.phase.name)
+                    Line("State", if (state.paused && state.phase == SimPhase.Running) "Paused" else state.phase.name)
                     if (running) state.routeName?.let { Line("Route", it) }
                     val fix = state.fix
                     if (fix != null) {
@@ -136,7 +179,10 @@ fun StatusScreen() {
                         Line("Speed", String.format(Locale.US, "%.1f km/h (target %.0f)", fix.speedMps * 3.6, state.targetSpeedKmh))
                         Line("Bearing", String.format(Locale.US, "%.1f°", fix.bearingDeg))
                         Line("Done / left", String.format(Locale.US, "%.2f / %.2f km", fix.distanceDoneMeters / 1000, fix.distanceLeftMeters / 1000))
-                        Line("Elapsed", formatDuration(fix.elapsedSeconds))
+                        Line("Driving time", formatDuration(fix.elapsedSeconds))
+                        Line("ETA", state.etaSeconds?.let { formatDuration(it) } ?: if (state.paused || state.targetSpeedKmh == 0.0) "stopped" else "…")
+                        state.curveLimitKmh?.let { Line("Curve ahead", String.format(Locale.US, "limit %.0f km/h", it)) }
+                        if (state.timeMultiplier > 1) Line("Time multiplier", "${state.timeMultiplier}× (fast-forward)")
                     }
                     Line("Fixes published", state.fixesPublished.toString())
                     Line("Update rate", "${state.updateHz} Hz, accuracy ${state.accuracyMeters} m")
@@ -161,6 +207,7 @@ fun StatusScreen() {
                     }
                 }
             }
+          }
         }
     }
 }

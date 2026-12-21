@@ -8,7 +8,10 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.material3.Button
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -18,6 +21,9 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.saveable.listSaver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -26,10 +32,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.amitmi1.gpsdrivesim.core.Coordinates
+import io.github.amitmi1.gpsdrivesim.core.GeoPoint
+import io.github.amitmi1.gpsdrivesim.core.Place
+import io.github.amitmi1.gpsdrivesim.core.SearchResult
 import io.github.amitmi1.gpsdrivesim.core.OsrmRouter
 import io.github.amitmi1.gpsdrivesim.route.AppSettings
 import io.github.amitmi1.gpsdrivesim.route.PlanResult
@@ -39,19 +49,63 @@ import io.github.amitmi1.gpsdrivesim.route.RouteStore
 import kotlinx.coroutines.launch
 import java.util.Locale
 
+enum class TapTarget { Start, Destination }
+
+/** Start and destination text, shared by the text fields, the map and the place search. */
+@Stable
+class RouteInputState(startText: String, destText: String, tapTarget: TapTarget) {
+    var startText by mutableStateOf(startText)
+    var destText by mutableStateOf(destText)
+    /** Which field the next map tap fills. */
+    var tapTarget by mutableStateOf(tapTarget)
+
+    val start: GeoPoint? get() = Coordinates.parse(startText)
+    val destination: GeoPoint? get() = Coordinates.parse(destText)
+
+    /** Fills the field chosen by [tapTarget]; after the start, the next tap sets the destination. */
+    fun setFromMap(p: GeoPoint) {
+        when (tapTarget) {
+            TapTarget.Start -> { startText = format(p); tapTarget = TapTarget.Destination }
+            TapTarget.Destination -> destText = format(p)
+        }
+    }
+
+    fun set(target: TapTarget, p: GeoPoint) {
+        if (target == TapTarget.Start) startText = format(p) else destText = format(p)
+    }
+
+    companion object {
+        fun format(p: GeoPoint): String = String.format(Locale.US, "%.6f, %.6f", p.lat, p.lon)
+
+        val Saver = listSaver<RouteInputState, String>(
+            save = { listOf(it.startText, it.destText, it.tapTarget.name) },
+            restore = { RouteInputState(it[0], it[1], TapTarget.valueOf(it[2])) },
+        )
+    }
+}
+
+@Composable
+fun rememberRouteInputState(): RouteInputState {
+    val context = LocalContext.current
+    return rememberSaveable(saver = RouteInputState.Saver) {
+        val settings = AppSettings(context)
+        RouteInputState(settings.lastStart, settings.lastDestination, TapTarget.Start)
+    }
+}
+
 /**
- * Step 3 route input: start and destination as typed coordinates, routed by road (OSRM) or as a
- * straight line, or a GPX file. Map tap and place search come with the map in step 4.
+ * Route input: start and destination from typed coordinates, map taps or place search, routed by
+ * road (OSRM) or as a straight line; or a GPX file.
  */
 @Composable
-fun RoutePlanningCard(enabled: Boolean) {
+fun RoutePlanningCard(enabled: Boolean, input: RouteInputState) {
     val context = LocalContext.current
     val settings = remember { AppSettings(context) }
     val scope = rememberCoroutineScope()
     val selected by RouteStore.selected.collectAsStateWithLifecycle()
 
-    var startText by remember { mutableStateOf(settings.lastStart) }
-    var destText by remember { mutableStateOf(settings.lastDestination) }
+    val startText = input.startText
+    val destText = input.destText
     var serverUrl by remember { mutableStateOf(settings.osrmBaseUrl) }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<PlanResult.Failed?>(null) }
@@ -101,9 +155,25 @@ fun RoutePlanningCard(enabled: Boolean) {
     Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("Route", fontWeight = FontWeight.Bold)
+            PlaceSearch(enabled = enabled && !busy, input = input, settings = settings)
+            Text("Map tap sets:", style = MaterialTheme.typography.bodySmall)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip(
+                    selected = input.tapTarget == TapTarget.Start,
+                    onClick = { input.tapTarget = TapTarget.Start },
+                    enabled = enabled,
+                    label = { Text("Start") },
+                )
+                FilterChip(
+                    selected = input.tapTarget == TapTarget.Destination,
+                    onClick = { input.tapTarget = TapTarget.Destination },
+                    enabled = enabled,
+                    label = { Text("Destination") },
+                )
+            }
             OutlinedTextField(
                 value = startText,
-                onValueChange = { startText = it },
+                onValueChange = { input.startText = it },
                 label = { Text("Start (lat, lon)") },
                 placeholder = { Text("32.0700, 34.7800") },
                 isError = startText.isNotBlank() && start == null,
@@ -114,7 +184,7 @@ fun RoutePlanningCard(enabled: Boolean) {
             )
             OutlinedTextField(
                 value = destText,
-                onValueChange = { destText = it },
+                onValueChange = { input.destText = it },
                 label = { Text("Destination (lat, lon)") },
                 placeholder = { Text("32.0950, 34.7900") },
                 isError = destText.isNotBlank() && dest == null,
@@ -173,6 +243,65 @@ fun RoutePlanningCard(enabled: Boolean) {
                 modifier = Modifier.fillMaxWidth(),
             )
         }
+    }
+}
+
+/**
+ * Place search through Nominatim. Runs only on submit (button or keyboard search key), never
+ * while typing, as the public server's usage policy requires.
+ */
+@Composable
+private fun PlaceSearch(enabled: Boolean, input: RouteInputState, settings: AppSettings) {
+    val scope = rememberCoroutineScope()
+    var query by rememberSaveable { mutableStateOf("") }
+    var searching by remember { mutableStateOf(false) }
+    var results by remember { mutableStateOf<List<Place>>(emptyList()) }
+    var message by remember { mutableStateOf<String?>(null) }
+
+    fun submit() {
+        if (searching || query.isBlank()) return
+        searching = true
+        message = null
+        scope.launch {
+            when (val r = RoutePlanner.searchPlaces(settings.searchBaseUrl, query)) {
+                is SearchResult.Found -> {
+                    results = r.places
+                    if (r.places.isEmpty()) message = "No places found."
+                }
+                is SearchResult.Failed -> { results = emptyList(); message = r.message }
+            }
+            searching = false
+        }
+    }
+
+    OutlinedTextField(
+        value = query,
+        onValueChange = { query = it },
+        label = { Text("Search place") },
+        singleLine = true,
+        enabled = enabled,
+        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+        keyboardActions = KeyboardActions(onSearch = { submit() }),
+        trailingIcon = {
+            TextButton(enabled = enabled && !searching && query.isNotBlank(), onClick = ::submit) { Text("Search") }
+        },
+        modifier = Modifier.fillMaxWidth(),
+    )
+    if (searching) CircularProgressIndicator()
+    message?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
+    results.forEach { place ->
+        Column(Modifier.fillMaxWidth()) {
+            Text(place.name, style = MaterialTheme.typography.bodySmall, maxLines = 2)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                TextButton(enabled = enabled, onClick = { input.set(TapTarget.Start, place.point); results = emptyList() }) { Text("Set as start") }
+                TextButton(enabled = enabled, onClick = { input.set(TapTarget.Destination, place.point); results = emptyList() }) { Text("Set as destination") }
+            }
+            HorizontalDivider()
+        }
+    }
+    if (results.isNotEmpty() || message != null) {
+        // Attribution required by the Nominatim usage policy.
+        Text("Search by Nominatim · data © OpenStreetMap contributors (ODbL)", style = MaterialTheme.typography.labelSmall)
     }
 }
 

@@ -5,10 +5,12 @@ import android.net.Uri
 import io.github.amitmi1.gpsdrivesim.core.GeoPoint
 import io.github.amitmi1.gpsdrivesim.core.GpxException
 import io.github.amitmi1.gpsdrivesim.core.GpxParser
+import io.github.amitmi1.gpsdrivesim.core.NominatimGeocoder
 import io.github.amitmi1.gpsdrivesim.core.OsrmRouter
 import io.github.amitmi1.gpsdrivesim.core.Route
 import io.github.amitmi1.gpsdrivesim.core.RoutingError
 import io.github.amitmi1.gpsdrivesim.core.RoutingResult
+import io.github.amitmi1.gpsdrivesim.core.SearchResult
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.util.Locale
@@ -29,6 +31,20 @@ object RoutePlanner {
     private fun routerFor(baseUrl: String): OsrmRouter =
         router?.takeIf { routerBaseUrl == baseUrl }
             ?: OsrmRouter(baseUrl, UrlConnectionFetcher()).also { router = it; routerBaseUrl = baseUrl }
+
+    private var geocoder: NominatimGeocoder? = null
+    private var geocoderBaseUrl: String? = null
+
+    /** One geocoder per base URL, so its one-request-per-second limit spans the whole app. */
+    @Synchronized
+    private fun geocoderFor(baseUrl: String): NominatimGeocoder =
+        geocoder?.takeIf { geocoderBaseUrl == baseUrl }
+            ?: NominatimGeocoder(baseUrl, UrlConnectionFetcher()).also { geocoder = it; geocoderBaseUrl = baseUrl }
+
+    /** Place search. Called only when the user submits a query, never while typing. */
+    suspend fun searchPlaces(baseUrl: String, query: String): SearchResult = withContext(Dispatchers.IO) {
+        geocoderFor(baseUrl).search(query)
+    }
 
     suspend fun byRoad(baseUrl: String, from: GeoPoint, to: GeoPoint): PlanResult = withContext(Dispatchers.IO) {
         when (val r = routerFor(baseUrl).route(from, to)) {

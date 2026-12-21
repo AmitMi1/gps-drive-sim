@@ -19,6 +19,7 @@ import io.github.amitmi1.gpsdrivesim.MainActivity
 import io.github.amitmi1.gpsdrivesim.R
 import io.github.amitmi1.gpsdrivesim.core.SimFix
 import io.github.amitmi1.gpsdrivesim.core.Simulator
+import io.github.amitmi1.gpsdrivesim.route.AppSettings
 import io.github.amitmi1.gpsdrivesim.route.RouteStore
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -35,7 +36,8 @@ import java.util.concurrent.TimeUnit
  * Foreground service that runs the drive and publishes one mock fix per tick, with the screen off
  * and while other apps are in front.
  *
- * Drives the route selected in [RouteStore] at a fixed target speed (speed controls come in step 4).
+ * Drives the route selected in [RouteStore], following the live [SimControls] (speed, pause,
+ * restart, update rate, accuracy, curve slowing, time multiplier).
  */
 class SimulationService : Service() {
 
@@ -52,6 +54,7 @@ class SimulationService : Service() {
         fused = FusedMockPublisher(applicationContext)
         notificationManager = getSystemService(NotificationManager::class.java)
         RouteStore.init(applicationContext)
+        SimControls.init(AppSettings(applicationContext))
         createChannel()
     }
 
@@ -60,7 +63,13 @@ class SimulationService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
             ACTION_STOP -> stopSimulation()
+            ACTION_PAUSE -> SimControls.setPaused(true)
+            ACTION_RESUME -> SimControls.setPaused(false)
             else -> startSimulation()
+        }
+        if (intent?.action == ACTION_PAUSE || intent?.action == ACTION_RESUME) {
+            // A pause/resume tap on a stale notification after the drive ended: nothing to control.
+            if (loop?.isActive != true) stopSelf()
         }
         // Recovery after the process is killed comes in a later step.
         return START_NOT_STICKY
@@ -103,41 +112,77 @@ class SimulationService : Service() {
 
         acquireWakeLock()
 
-        val simulator = Simulator(planned.route, DEFAULT_TARGET_SPEED_KMH)
-        val hz = DEFAULT_UPDATE_HZ
-        val accuracy = DEFAULT_ACCURACY_M
+        val initial = SimControls.settings.value
+        SimControls.resetPlayback()
+        var simulator = Simulator(planned.route, initial.targetSpeedKmh, slowInCurves = initial.slowInCurves)
+        var restartSeen = SimControls.restartRequests.value
         SimRepository.update {
             SimState(
                 phase = SimPhase.Running,
-                targetSpeedKmh = simulator.targetSpeedKmh,
+                targetSpeedKmh = initial.targetSpeedKmh,
                 routeLengthMeters = simulator.route.lengthMeters,
                 routeName = planned.name,
-                updateHz = hz,
-                accuracyMeters = accuracy,
+                updateHz = initial.updateHz,
+                accuracyMeters = initial.accuracyMeters,
                 fusedStatus = it.fusedStatus,
+                timeMultiplier = initial.timeMultiplier,
             )
         }
 
         loop = scope.launch {
-            val periodMs = 1000L / hz
             var lastNanos = SystemClock.elapsedRealtimeNanos()
             var nextTickMs = SystemClock.elapsedRealtime()
-            emit(simulator.currentFix(), accuracy)
+            var wasPaused = false
+            var tick = 0L
+            var eta: Double? = null
+            var lastNotificationMs = 0L
+            if (!emit(simulator.currentFix(), initial, paused = false, eta = null, curveLimitKmh = null)) return@launch
             while (isActive) {
+                val settings = SimControls.settings.value
                 // Schedule against an absolute timeline so ticks do not drift; the simulator
                 // advances by the time that actually passed.
-                nextTickMs += periodMs
-                delay((nextTickMs - SystemClock.elapsedRealtime()).coerceAtLeast(0))
+                nextTickMs += 1000L / settings.updateHz
+                val wait = nextTickMs - SystemClock.elapsedRealtime()
+                if (wait > 0) delay(wait) else nextTickMs = SystemClock.elapsedRealtime()
                 val now = SystemClock.elapsedRealtimeNanos()
-                val fix = simulator.advance((now - lastNanos) / 1e9)
+                val realDt = (now - lastNanos) / 1e9
                 lastNanos = now
-                if (!emit(fix, accuracy)) break
+
+                if (SimControls.restartRequests.value != restartSeen) {
+                    restartSeen = SimControls.restartRequests.value
+                    simulator = Simulator(planned.route, settings.targetSpeedKmh, slowInCurves = settings.slowInCurves)
+                    SimControls.setPaused(false)
+                    wasPaused = false
+                    tick = 0
+                }
+                simulator.targetSpeedKmh = settings.targetSpeedKmh
+                simulator.slowInCurves = settings.slowInCurves
+
+                val paused = SimControls.paused.value
+                if (paused && !wasPaused) simulator.stopInstantly()
+                wasPaused = paused
+                val fix = if (paused) simulator.currentFix() else simulator.advance(realDt * settings.timeMultiplier)
+
+                // The look-ahead estimate simulates the rest of the route, so refresh it every ~5 s only.
+                if (tick % (5L * settings.updateHz) == 0L) {
+                    eta = simulator.estimateRemainingSeconds()?.div(settings.timeMultiplier)
+                }
+                tick++
+                val curve = simulator.curveLimitMps().takeIf { it.isFinite() && it < settings.targetSpeedKmh / 3.6 }
+                if (!emit(fix, settings, paused, if (fix.arrived) 0.0 else eta, curve?.times(3.6))) break
+
+                val nowMs = SystemClock.elapsedRealtime()
+                if (nowMs - lastNotificationMs >= 1000) {
+                    lastNotificationMs = nowMs
+                    notificationManager.notify(NOTIFICATION_ID, buildNotification(fix, paused))
+                }
             }
         }
     }
 
     /** Publishes one fix. Returns false when publishing is no longer possible and the run was stopped. */
-    private fun emit(fix: SimFix, accuracy: Float): Boolean {
+    private fun emit(fix: SimFix, settings: DriveSettings, paused: Boolean, eta: Double?, curveLimitKmh: Double?): Boolean {
+        val accuracy = settings.accuracyMeters
         try {
             publisher.publish(fix, accuracy)
             fused.publish(fix, accuracy)
@@ -154,14 +199,21 @@ class SimulationService : Service() {
                 phase = if (fix.arrived) SimPhase.Arrived else SimPhase.Running,
                 fix = fix,
                 fixesPublished = it.fixesPublished + 1,
+                targetSpeedKmh = settings.targetSpeedKmh,
+                updateHz = settings.updateHz,
+                accuracyMeters = accuracy,
+                timeMultiplier = settings.timeMultiplier,
+                paused = paused,
+                etaSeconds = eta,
+                curveLimitKmh = curveLimitKmh,
             )
         }
-        notificationManager.notify(NOTIFICATION_ID, buildNotification(fix))
         return true
     }
 
     private fun stopSimulation() {
         teardown()
+        SimControls.resetPlayback()
         SimRepository.update { it.copy(phase = SimPhase.Idle, fusedStatus = FusedStatus.Off) }
         stopSelf()
     }
@@ -169,6 +221,7 @@ class SimulationService : Service() {
     private fun fail(error: SimError, cause: Throwable) {
         Log.e(TAG, "Simulation failed: $error", cause)
         teardown()
+        SimControls.resetPlayback()
         SimRepository.update {
             it.copy(phase = SimPhase.Error, error = error, errorDetail = cause.message, fusedStatus = FusedStatus.Off)
         }
@@ -211,15 +264,20 @@ class SimulationService : Service() {
         notificationManager.createNotificationChannel(channel)
     }
 
-    private fun buildNotification(fix: SimFix?): Notification {
+    private fun buildNotification(fix: SimFix?, paused: Boolean = false): Notification {
         val open = PendingIntent.getActivity(
             this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE,
         )
         val stop = PendingIntent.getService(
             this, 1, Intent(this, SimulationService::class.java).setAction(ACTION_STOP), PendingIntent.FLAG_IMMUTABLE,
         )
+        val pauseOrResume = PendingIntent.getService(
+            this, 2,
+            Intent(this, SimulationService::class.java).setAction(if (paused) ACTION_RESUME else ACTION_PAUSE),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
         val text = fix?.let {
-            String.format(
+            (if (paused) "Paused · " else "") + String.format(
                 Locale.US, "%.0f km/h · %.2f km done · %.2f km left",
                 it.speedMps * 3.6, it.distanceDoneMeters / 1000, it.distanceLeftMeters / 1000,
             )
@@ -229,6 +287,7 @@ class SimulationService : Service() {
             .setContentTitle(getString(R.string.notification_title))
             .setContentText(text)
             .setContentIntent(open)
+            .addAction(0, getString(if (paused) R.string.action_resume else R.string.action_pause), pauseOrResume)
             .addAction(0, getString(R.string.action_stop), stop)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
@@ -242,9 +301,8 @@ class SimulationService : Service() {
         private const val NOTIFICATION_ID = 1
         const val ACTION_START = "io.github.amitmi1.gpsdrivesim.START"
         const val ACTION_STOP = "io.github.amitmi1.gpsdrivesim.STOP"
-        const val DEFAULT_UPDATE_HZ = 1
-        const val DEFAULT_ACCURACY_M = 5f
-        const val DEFAULT_TARGET_SPEED_KMH = 50.0
+        const val ACTION_PAUSE = "io.github.amitmi1.gpsdrivesim.PAUSE"
+        const val ACTION_RESUME = "io.github.amitmi1.gpsdrivesim.RESUME"
 
         fun startIntent(context: Context) = Intent(context, SimulationService::class.java).setAction(ACTION_START)
         fun stopIntent(context: Context) = Intent(context, SimulationService::class.java).setAction(ACTION_STOP)

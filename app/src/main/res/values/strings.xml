@@ -4,4 +4,6 @@
     <string name="channel_name">Simulated drive</string>
     <string name="notification_title">Simulating a drive</string>
     <string name="action_stop">Stop</string>
+    <string name="action_pause">Pause</string>
+    <string name="action_resume">Resume</string>
 </resources>

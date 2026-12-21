@@ -29,6 +29,9 @@ class Route(points: List<GeoPoint>) {
 
     val lengthMeters: Double get() = cumulative.last()
 
+    /** Distance from the start to each point, in metres. */
+    fun cumulativeDistances(): DoubleArray = cumulative.copyOf()
+
     /** Position after [distanceMeters] along the route, clamped to the route's ends. */
     fun positionAt(distanceMeters: Double): RoutePosition {
         val d = distanceMeters.coerceIn(0.0, lengthMeters)

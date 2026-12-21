@@ -26,13 +26,18 @@ import io.github.amitmi1.gpsdrivesim.core.GeoPoint
 import io.github.amitmi1.gpsdrivesim.core.GpxParser
 import io.github.amitmi1.gpsdrivesim.core.OsrmRouter
 import io.github.amitmi1.gpsdrivesim.core.RoutingError
+import io.github.amitmi1.gpsdrivesim.core.Route
 import io.github.amitmi1.gpsdrivesim.core.RoutingResult
+import io.github.amitmi1.gpsdrivesim.route.AppSettings
 import io.github.amitmi1.gpsdrivesim.route.PlannedRoute
 import io.github.amitmi1.gpsdrivesim.route.RoutePlanner
 import io.github.amitmi1.gpsdrivesim.route.RouteSource
 import io.github.amitmi1.gpsdrivesim.route.RouteStore
 import io.github.amitmi1.gpsdrivesim.route.UrlConnectionFetcher
+import io.github.amitmi1.gpsdrivesim.service.DriveSettings
+import io.github.amitmi1.gpsdrivesim.service.SimControls
 import io.github.amitmi1.gpsdrivesim.service.SimError
+import io.github.amitmi1.gpsdrivesim.service.SimState
 import io.github.amitmi1.gpsdrivesim.service.SimPhase
 import io.github.amitmi1.gpsdrivesim.service.SimRepository
 import io.github.amitmi1.gpsdrivesim.service.SimulationService
@@ -71,6 +76,10 @@ class MockLocationInstrumentedTest {
 
     @Before
     fun selectDemoRoute() {
+        // Every test starts from the default drive settings (this also overwrites saved ones).
+        SimControls.init(AppSettings(context))
+        SimControls.update { DriveSettings() }
+        SimControls.resetPlayback()
         RouteStore.selectInMemory((RoutePlanner.straightLine(DemoRoute.START, DemoRoute.END) as io.github.amitmi1.gpsdrivesim.route.PlanResult.Ok).route)
     }
 
@@ -79,6 +88,8 @@ class MockLocationInstrumentedTest {
         context.startService(SimulationService.stopIntent(context))
         waitUntil(5_000) { SimRepository.state.value.phase != SimPhase.Running && SimRepository.state.value.phase != SimPhase.Arrived }
         scenario?.close()
+        SimControls.update { DriveSettings() }
+        SimControls.resetPlayback()
     }
 
     @Test
@@ -220,6 +231,109 @@ class MockLocationInstrumentedTest {
         assertTrue("implausible distance ${path.distanceMeters}", path.distanceMeters in 2_500.0..10_000.0)
         assertTrue(Geo.distance(DemoRoute.START, path.points.first()) < 300)
         assertTrue(Geo.distance(DemoRoute.END, path.points.last()) < 300)
+    }
+
+    // ---- Step 4: live controls ----
+
+    @Test
+    fun targetSpeedCanChangeWhileDriving() {
+        setMockLocationApp(allowed = true)
+        startDrive()
+        SystemClock.sleep(8_000) // about 50 km/h by now
+        SimControls.update { it.copy(targetSpeedKmh = 20.0) }
+
+        val fixes = collectPlatformFixes(LocationManager.GPS_PROVIDER, durationMs = 8_000)
+        assertTrue("too few fixes: ${fixes.size}", fixes.size >= 6)
+        for (i in 1 until fixes.size) {
+            val dt = (fixes[i].elapsedRealtimeNanos - fixes[i - 1].elapsedRealtimeNanos) / 1e9
+            val dv = fixes[i].speed - fixes[i - 1].speed
+            assertTrue("deceleration ${-dv / dt} m/s² too sharp", -dv / dt <= 2.5)
+        }
+        assertEquals(20 / 3.6, fixes.last().speed.toDouble(), 0.3)
+        assertEquals(20.0, SimRepository.state.value.targetSpeedKmh, 0.01)
+    }
+
+    @Test
+    fun pauseHoldsPositionAndResumeMovesOn() {
+        setMockLocationApp(allowed = true)
+        startDrive()
+        SystemClock.sleep(4_000)
+        SimControls.setPaused(true)
+        assertTrue(waitUntil(3_000) { SimRepository.state.value.paused })
+        SystemClock.sleep(1_200)
+
+        val held = collectPlatformFixes(LocationManager.GPS_PROVIDER, durationMs = 3_500)
+        assertTrue("fixes must keep coming while paused, got ${held.size}", held.size >= 2)
+        val first = held.first()
+        for (l in held) {
+            assertEquals(0f, l.speed, 0.01f)
+            assertTrue("moved while paused", Geo.distance(GeoPoint(first.latitude, first.longitude), GeoPoint(l.latitude, l.longitude)) < 0.01)
+        }
+
+        SimControls.setPaused(false)
+        SystemClock.sleep(3_000)
+        val moved = SimRepository.state.value.fix!!
+        assertTrue("did not move after resume", Geo.distance(GeoPoint(first.latitude, first.longitude), GeoPoint(moved.lat, moved.lon)) > 2)
+    }
+
+    @Test
+    fun publishesAtFiveHzWithConfiguredAccuracy() {
+        SimControls.update { it.copy(updateHz = 5, accuracyMeters = 12f) }
+        setMockLocationApp(allowed = true)
+        startDrive()
+        SystemClock.sleep(1_000)
+        val fixes = collectPlatformFixes(LocationManager.GPS_PROVIDER, durationMs = 4_000)
+        assertTrue("expected about 20 fixes at 5 Hz, got ${fixes.size}", fixes.size in 15..25)
+        assertTrue(fixes.all { abs(it.accuracy - 12f) < 0.01f })
+        val gaps = (1 until fixes.size).map { (fixes[it].elapsedRealtimeNanos - fixes[it - 1].elapsedRealtimeNanos) / 1e6 }
+        assertEquals("mean gap ms", 200.0, gaps.average(), 40.0)
+    }
+
+    @Test
+    fun restartDrivesFromTheBeginning() {
+        setMockLocationApp(allowed = true)
+        startDrive()
+        SystemClock.sleep(6_000)
+        val before = SimRepository.state.value.fix!!.distanceDoneMeters
+        assertTrue("did not move: $before", before > 20)
+        SimControls.requestRestart()
+        assertTrue(
+            "no restart, state=${SimRepository.state.value}",
+            waitUntil(3_000) { (SimRepository.state.value.fix?.distanceDoneMeters ?: before) < 10 },
+        )
+        assertEquals(SimPhase.Running, SimRepository.state.value.phase)
+    }
+
+    /** A 300 m leg north, a right-angle bend, then 600 m east, driven at 100 km/h in fast-forward. */
+    @Test
+    fun slowsDownForBendAndFastForwardReachesTheEnd() {
+        val a = GeoPoint(32.0700, 34.7800)
+        val b = GeoPoint(32.07270, 34.7800)
+        val c = GeoPoint(32.07270, 34.78636)
+        val points = Route.straight(a, b, 10.0).points + Route.straight(b, c, 10.0).points.drop(1)
+        RouteStore.selectInMemory(PlannedRoute("Bend", RouteSource.StraightLine, points))
+        SimControls.update { it.copy(targetSpeedKmh = 100.0, slowInCurves = true, timeMultiplier = 10, updateHz = 5) }
+        setMockLocationApp(allowed = true)
+        startDrive()
+
+        val states = mutableListOf<SimState>()
+        val startReal = SystemClock.elapsedRealtime()
+        while (SimRepository.state.value.phase != SimPhase.Arrived && SystemClock.elapsedRealtime() - startReal < 20_000) {
+            states += SimRepository.state.value
+            SystemClock.sleep(50)
+        }
+        val realSeconds = (SystemClock.elapsedRealtime() - startReal) / 1000.0
+        assertEquals("did not arrive in time", SimPhase.Arrived, SimRepository.state.value.phase)
+        val simSeconds = SimRepository.state.value.fix!!.elapsedSeconds
+        assertTrue("fast-forward not applied: sim $simSeconds s in real $realSeconds s", simSeconds > realSeconds * 5)
+
+        val fixes = states.mapNotNull { it.fix }
+        assertTrue("never near top speed", fixes.maxOf { it.speedMps } > 22.0)
+        assertTrue("speed above target", fixes.all { it.speedMps <= 100 / 3.6 + 0.01 })
+        val nearBend = fixes.filter { it.distanceDoneMeters in 240.0..360.0 }
+        assertTrue("no samples near the bend", nearBend.isNotEmpty())
+        assertTrue("did not slow for the bend: ${nearBend.map { it.speedMps }}", nearBend.minOf { it.speedMps } < 15.0)
+        assertTrue("curve limit never shown", states.any { it.curveLimitKmh != null })
     }
 
     private fun startDrive() {

@@ -1,5 +1,8 @@
 package io.github.amitmi1.gpsdrivesim.core
 
+import kotlin.math.max
+import kotlin.math.min
+
 /** One simulated GPS fix, before it is turned into an Android Location. */
 data class SimFix(
     val lat: Double,
@@ -14,24 +17,39 @@ data class SimFix(
 )
 
 /**
- * Drives along a [Route]. Call [advance] with the real time that passed since the previous call;
- * the position is derived from accumulated time and distance, never from counting calls, so a
+ * Drives along a [Route]. Call [advance] with the simulated time that passed since the previous
+ * call; the position is derived from accumulated time and distance, never from counting calls, so a
  * late tick does not make the car drift.
  */
 class Simulator(
     val route: Route,
     targetSpeedKmh: Double,
-    limits: SpeedLimits = SpeedLimits(),
+    private val limits: SpeedLimits = SpeedLimits(),
     /** Used when the route has no altitude of its own. */
     private val defaultAltitude: Double = 30.0,
+    slowInCurves: Boolean = false,
+    /** Sideways acceleration (m/s²) considered comfortable in bends. */
+    private val lateralAccel: Double = 2.5,
 ) {
     private val profile = SpeedProfile(limits)
+    private var curves: CurveSpeedLimits? = null
 
     var targetSpeedKmh: Double = targetSpeedKmh
         set(value) {
             require(value >= 0)
             field = value
         }
+
+    /** Slow down ahead of sharp bends. Computed on first use, since long routes have many points. */
+    var slowInCurves: Boolean = slowInCurves
+        set(value) {
+            field = value
+            if (value && curves == null) curves = CurveSpeedLimits(route, lateralAccel)
+        }
+
+    init {
+        if (slowInCurves) curves = CurveSpeedLimits(route, lateralAccel)
+    }
 
     var distanceMeters = 0.0
         private set
@@ -45,11 +63,46 @@ class Simulator(
     /** Advance by [dtSeconds] of simulated time and return the resulting fix. */
     fun advance(dtSeconds: Double): SimFix {
         require(dtSeconds >= 0)
-        // Integrate in small sub-steps so acceleration and braking stay smooth at low update rates.
+        integrate(dtSeconds, MAX_SUB_STEP_S)
+        elapsedSeconds += dtSeconds
+        return currentFix()
+    }
+
+    /** Stop dead (pause). The next [advance] accelerates from standstill again. */
+    fun stopInstantly() {
+        speedMps = 0.0
+    }
+
+    /** Speed limit at the current position from bends ahead, or +∞ when curve slowing is off. */
+    fun curveLimitMps(): Double =
+        if (slowInCurves) curves!!.allowedSpeed(distanceMeters, speedMps, limits.maxDeceleration) else Double.POSITIVE_INFINITY
+
+    /**
+     * Seconds to the destination if the current target speed is kept, found by simulating ahead on a
+     * copy with coarse steps. Returns null if the car would not arrive within [maxSeconds].
+     */
+    fun estimateRemainingSeconds(maxSeconds: Double = 48 * 3600.0): Double? {
+        if (arrived) return 0.0
+        if (targetSpeedKmh <= 0.0) return null
+        val copy = Simulator(route, targetSpeedKmh, limits, defaultAltitude, false, lateralAccel)
+        copy.curves = curves
+        copy.slowInCurves = slowInCurves
+        copy.distanceMeters = distanceMeters
+        copy.speedMps = speedMps
+        var t = 0.0
+        while (!copy.arrived && t < maxSeconds) {
+            copy.integrate(1.0, 0.25)
+            t += 1.0
+        }
+        return if (copy.arrived) t else null
+    }
+
+    private fun integrate(dtSeconds: Double, subStep: Double) {
         var left = dtSeconds
         while (left > 1e-9) {
-            val dt = minOf(left, MAX_SUB_STEP_S)
-            val step = profile.step(speedMps, targetSpeedKmh / 3.6, route.lengthMeters - distanceMeters, dt)
+            val dt = minOf(left, subStep)
+            val target = min(targetSpeedKmh / 3.6, curveLimitMps())
+            val step = profile.step(speedMps, target, route.lengthMeters - distanceMeters, dt)
             speedMps = step.speed
             distanceMeters = (distanceMeters + step.distance).coerceAtMost(route.lengthMeters)
             left -= dt
@@ -58,8 +111,7 @@ class Simulator(
             distanceMeters = route.lengthMeters
             speedMps = 0.0
         }
-        elapsedSeconds += dtSeconds
-        return currentFix()
+        speedMps = max(0.0, speedMps)
     }
 
     fun currentFix(): SimFix {

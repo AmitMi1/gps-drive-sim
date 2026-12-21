@@ -33,6 +33,12 @@ data class SimState(
     val errorDetail: String? = null,
     val fusedStatus: FusedStatus = FusedStatus.Off,
     val fixesPublished: Long = 0,
+    val paused: Boolean = false,
+    /** Real seconds to the destination at the current settings, or null when unknown. */
+    val etaSeconds: Double? = null,
+    /** Speed limit from bends ahead in km/h, when curve slowing is on and a bend is near. */
+    val curveLimitKmh: Double? = null,
+    val timeMultiplier: Int = 1,
 )
 
 /**
