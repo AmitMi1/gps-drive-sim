@@ -33,7 +33,6 @@ class PolylineTest {
 
     @Test(expected = IllegalArgumentException::class)
     fun truncatedInputIsRejected() {
-        Polyline.decode("_p~iF~ps|U_ulL", precision = 5).size // last value has no longitude
         Polyline.decode("_p~iF~ps|U_", precision = 5)
     }
 

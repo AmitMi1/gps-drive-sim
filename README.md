@@ -13,7 +13,7 @@ nothing to hide that.
 |---|---|---|
 | 1 | Plan and risks | done |
 | 2 | Foreground service and mock provider, hard-coded straight route, location read-back test | done: tests pass on an Android 15 emulator (Google Play) and a Galaxy S24 Ultra (Android 16); a 4-minute drive with the screen off and the app in the background published every 1 Hz fix |
-| 3 | OSRM routing, GPX import | code written, core tests pass; device tests not yet run |
+| 3 | OSRM routing, GPX import | done: tests pass on a Galaxy S24 Ultra (Android 16), including a real OSRM request; road route planned, saved across restart and driven from the app screen |
 | 4 | Map UI and speed controls | not started |
 | 5 | Test scenarios and average-speed zones | not started |
 

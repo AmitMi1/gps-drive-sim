@@ -52,6 +52,8 @@ class OsrmRouterTest {
         assertTrue(noSegment is RoutingError.NoRoute && noSegment.userMessage.contains("too far from a road"))
         assertTrue(errorFor(400, """{"code":"InvalidQuery","message":"Query string malformed"}""") is RoutingError.InvalidInput)
         assertTrue(errorFor(502, "<html>Bad gateway</html>") is RoutingError.ServerError)
+        val wrongUrl = errorFor(404, "<html>Not Found</html>")
+        assertTrue(wrongUrl is RoutingError.NotOsrm && wrongUrl.userMessage.contains("Check the server URL"))
         assertTrue(errorFor(200, "<html>captive portal</html>") is RoutingError.BadResponse)
         assertTrue(errorFor(200, """{"code":"Ok","routes":[]}""") is RoutingError.BadResponse)
     }

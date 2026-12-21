@@ -23,6 +23,9 @@ sealed class RoutingError(val userMessage: String) {
     class Network(detail: String?) :
         RoutingError("Could not reach the routing server" + (detail?.let { ": $it" } ?: "") + ". Check the connection and server URL.")
     class BadResponse(detail: String) : RoutingError("Unexpected answer from the routing server: $detail")
+    /** The URL answered, but not like an OSRM server (for example an HTML 404 page). */
+    class NotOsrm(val status: Int) :
+        RoutingError("No OSRM route service answered at this URL (HTTP $status). Check the server URL.")
     class InvalidBaseUrl(url: String) : RoutingError("The routing server URL \"$url\" is not a valid http(s) URL.")
 }
 
@@ -90,8 +93,11 @@ class OsrmRouter(
             Json.parseToJsonElement(response.body).jsonObject
         } catch (e: Exception) {
             return RoutingResult.Failure(
-                if (response.status in 200..299) RoutingError.BadResponse("not JSON")
-                else RoutingError.ServerError(response.status),
+                when (response.status) {
+                    in 200..299 -> RoutingError.BadResponse("not JSON")
+                    in 400..499 -> RoutingError.NotOsrm(response.status)
+                    else -> RoutingError.ServerError(response.status)
+                },
             )
         }
         val code = json["code"]?.jsonPrimitive?.contentOrNull
