@@ -33,7 +33,7 @@ The step 2 build drives a fixed ~3 km straight line at 50 km/h.
 
 ## Build and test
 
-Requirements: Android Studio (recent), JDK 17 or newer, Android SDK platform 36.
+Requirements: Android Studio (recent), JDK 17 or newer, Android SDK platform 37 (compile) – the app targets API 36.
 
 ```bash
 ./gradlew :core:test                  # pure-Kotlin unit tests: geodesy, route interpolation, speed profile

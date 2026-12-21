@@ -6,7 +6,7 @@ plugins {
 
 android {
     namespace = "io.github.amitmi1.gpsdrivesim"
-    compileSdk = 36
+    compileSdk = 37
 
     defaultConfig {
         applicationId = "io.github.amitmi1.gpsdrivesim"
