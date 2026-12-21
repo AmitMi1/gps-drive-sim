@@ -14,7 +14,7 @@ nothing to hide that.
 | 1 | Plan and risks | done |
 | 2 | Foreground service and mock provider, hard-coded straight route, location read-back test | done: tests pass on an Android 15 emulator (Google Play) and a Galaxy S24 Ultra (Android 16); a 4-minute drive with the screen off and the app in the background published every 1 Hz fix |
 | 3 | OSRM routing, GPX import | done: tests pass on a Galaxy S24 Ultra (Android 16), including a real OSRM request; road route planned, saved across restart and driven from the app screen |
-| 4 | Map UI, place search and speed controls | built: 12 device tests pass on a Galaxy S24 Ultra (Android 16), including live speed change, pause, restart, 5 Hz, and curve slowing at 10×; map, route and car-follow checked on screen, and another app (a speed-camera app) followed the drive. Place search and map taps not yet checked by hand |
+| 4 | Map UI, place search and speed controls | built: 12 device tests pass on a Galaxy S24 Ultra (Android 16), including live speed change, pause, restart, 5 Hz, and curve slowing at 10×; map, route and car-follow checked on screen, and another app (a speed-camera app) followed the drive. Place search, map taps and road routing from them checked by hand on the phone (Hebrew locale) |
 | 5 | Test scenarios and average-speed zones | not started |
 
 Step 5 (noise, test scenarios such as signal gaps and position jumps, and average-speed zones) is next.
