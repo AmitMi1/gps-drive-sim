@@ -33,8 +33,8 @@ should rely on mirroring).
 - Connect them: "Route by road" (OSRM server, URL editable in an advanced field) or
   "Straight line".
 - Or import a GPX file instead.
-- Selected route summary: name, length in km, number of points, source (road / straight / GPX),
-  OSRM time estimate when known.
+- Selected route summary: name, length in km, source (along roads / straight line / GPX file),
+  and "about N min at normal road speeds" when the routing server gives an estimate.
 - Errors: routing server unreachable or no route found, with a one-tap "Use straight line"
   fallback; invalid coordinates; GPX that could not be read.
 - Required attribution, must stay visible near the feature that uses it:
@@ -57,12 +57,13 @@ should rely on mirroring).
 **Test scenarios** (secondary, for advanced testing)
 - GPS noise: everyday position jitter, 0–20 m (0 = off).
 - One-shot scenarios, each with its own value and a Trigger button: Signal gap (N seconds without
-  fixes), Accuracy degradation (N seconds at M metres), Position jump (one fix N metres off),
+  locations), Accuracy degradation (N seconds at M metres), Position jump (one location N metres off),
   Standstill (stop for N seconds, then drive on).
 - Only one active at a time: show which one is active, a countdown, and "End it".
 
 **Live status**
-- Speed now, target speed, distance done / left, driving time, ETA, position, bearing, accuracy,
+- Speed now, target speed, distance driven / left, driving time, time to destination, position,
+  heading, accuracy,
   locations sent, whether the last location was held back (signal gap).
 - Which providers are being fed: GPS + network test providers, Google fused provider (may be
   unavailable without Google Play services).
@@ -96,7 +97,9 @@ should rely on mirroring).
    distinct colors for route, car, start, destination, warning, mock/test state), type scale with
    tabular numbers for readouts, spacing, corner radii, and the key components (speed readout,
    playback bar, value stepper, scenario row, status row, problem banner).
-4. Keep it buildable: standard Compose and Material 3 components where possible, a MapLibre map
+4. A short handoff I can implement from: the token values (hex colors for light and dark, type
+   sizes, spacing, radii) and, per screen, which components it uses and how they are laid out.
+5. Keep it buildable: standard Compose and Material 3 components where possible, a MapLibre map
    view, no custom fonts that need licensing, icons from Material Symbols.
 
 ## Hard rules
