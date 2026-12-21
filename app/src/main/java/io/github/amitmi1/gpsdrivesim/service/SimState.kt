@@ -7,7 +7,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 
-enum class SimPhase { Idle, Running, Arrived, Error }
+/** [Holding]: teleported to one spot, standing still there, with no route. */
+enum class SimPhase { Idle, Running, Arrived, Holding, Error }
 
 enum class SimError {
     /** The app is not chosen under Developer options > Select mock location app. */

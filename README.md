@@ -31,6 +31,7 @@ One screen: a full-screen map with one bottom sheet that changes with the drive.
   **Test** (GPS noise and scenarios) and **Status** (everything published, where it goes, and what other
   apps see). Pause, Stop and Restart stay pinned at the bottom. Back collapses the sheet.
 - **Arrived:** totals, *Drive again* and *Stop*. Stop goes back to Plan and keeps the route.
+- **Teleported:** see below.
 
 The **MOCK GPS** pill on the map always says what is happening (idle, publishing, paused, signal gap,
 blocked). With fast-forward on, a full-width banner says that speed and times are not real time. The
@@ -88,6 +89,15 @@ visible attribution, no heavy or bulk use, and **no search-as-you-type**. The ap
 when you press *Search*, keeps requests at least 1.1 s apart, sends its own User-Agent and shows
 "© OpenStreetMap contributors" under the results. For more searches, run your own Nominatim server;
 the search URL is stored in the app settings (`search_base_url`) but there is no field for it yet.
+
+## Teleport (no drive)
+
+The simplest use: put the phone at one spot and keep it there. Set a start point (map tap, search or
+coordinates) and press *Teleport* under *Just teleport*; no route is needed. The phone then reports that
+spot, standing still (speed 0, no bearing), at the update rate and accuracy you set, until you press
+*Stop teleport*. Tap the map while teleported to jump to another spot at once. GPS noise and the
+signal gap, accuracy drop and position jump scenarios work here too (standstill does not apply).
+The notification shows the coordinates and has a Stop button.
 
 ## Driving controls
 

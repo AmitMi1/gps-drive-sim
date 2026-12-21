@@ -75,23 +75,25 @@ fun MainScreen() {
     // Android stops showing a permission dialog after it was denied twice; then the app's settings open instead.
     var locationAsked by rememberSaveable { mutableStateOf(false) }
     var notificationsAsked by rememberSaveable { mutableStateOf(false) }
-    var startWhenGranted by remember { mutableStateOf(false) }
+    /** What to start once the permission dialog closes: a drive, a teleport, or nothing. */
+    var startWhenGranted by remember { mutableStateOf<String?>(null) }
 
     LifecycleResumeEffect(Unit) {
         setup = readSetup(context)
         onPauseOrDispose { }
     }
 
-    val running = state.phase == SimPhase.Running || state.phase == SimPhase.Arrived
+    val running = state.phase == SimPhase.Running || state.phase == SimPhase.Arrived || state.phase == SimPhase.Holding
     LaunchedEffect(running) { if (!running) expanded = false }
     BackHandler(enabled = expanded) { expanded = false }
 
     val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { _ ->
         setup = readSetup(context)
-        if (startWhenGranted && setup.hasLocationPermission) {
-            ContextCompat.startForegroundService(context, SimulationService.startIntent(context))
+        val start = startWhenGranted
+        if (start != null && setup.hasLocationPermission) {
+            ContextCompat.startForegroundService(context, Intent(context, SimulationService::class.java).setAction(start))
         }
-        startWhenGranted = false
+        startWhenGranted = null
     }
 
     fun applyPlan(result: PlanResult, title: String, gpx: Boolean) {
@@ -170,7 +172,15 @@ fun MainScreen() {
 
             override fun startDrive() {
                 SimControls.resetPlayback()
-                startWhenGranted = true
+                startWhenGranted = SimulationService.ACTION_START
+                permissionLauncher.launch(drivePermissions())
+            }
+
+            override fun teleport() {
+                val p = input.start ?: return
+                saveEndpoints()
+                SimControls.teleportTo(p)
+                startWhenGranted = SimulationService.ACTION_HOLD
                 permissionLauncher.launch(drivePermissions())
             }
 
@@ -214,6 +224,7 @@ fun MainScreen() {
     val fix = state.fix?.takeIf { running }
     val car = fix?.let { GeoPoint(it.lat, it.lon) }
     val currentlyRunning by rememberUpdatedState(running)
+    val currentlyHolding by rememberUpdatedState(state.phase == SimPhase.Holding)
 
     MainLayout(
         state = state,
@@ -240,7 +251,16 @@ fun MainScreen() {
             top = top,
             bottom = bottom,
             // Start and destination are fixed while driving.
-            onTap = { p -> if (!currentlyRunning) input.setFromMap(p) },
+            onTap = { p ->
+                when {
+                    // While teleported, a tap moves there at once.
+                    currentlyHolding -> {
+                        input.set(TapTarget.Start, p)
+                        SimControls.teleportTo(p)
+                    }
+                    !currentlyRunning -> input.setFromMap(p)
+                }
+            },
         )
     }
 }

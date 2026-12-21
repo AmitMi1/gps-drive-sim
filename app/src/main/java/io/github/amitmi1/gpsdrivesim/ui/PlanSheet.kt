@@ -13,6 +13,7 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
@@ -117,6 +118,8 @@ interface PlanActions {
     fun straightLine()
     fun importGpx()
     fun clearRoute()
+    /** Teleport to the start point and stay there, without driving. */
+    fun teleport()
 }
 
 /** Plan mode: search, start and destination, road or straight line, or a GPX file. */
@@ -127,6 +130,8 @@ fun PlanSheetContent(
     ui: PlanUiState,
     route: RouteSummary?,
     actions: PlanActions,
+    /** False until setup is done: teleporting publishes locations too. */
+    canTeleport: Boolean = true,
 ) {
     val enabled = !ui.busy
     val start = input.start
@@ -194,6 +199,27 @@ fun PlanSheetContent(
                 label = { Text("Destination") },
                 shape = RoundedCornerShape(8.dp),
             )
+        }
+
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                TitleWithInfo(
+                    "Just teleport",
+                    "Puts the phone at the start point and keeps it there, standing still, without a route or a " +
+                        "drive. Use it to test how an app behaves at one place. While teleported, tap the map to " +
+                        "jump to another spot.",
+                    bold = false,
+                    style = MaterialTheme.typography.titleSmall,
+                )
+                Text(
+                    "Stand still at the start point, no drive.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            FilledTonalButton(onClick = actions::teleport, enabled = enabled && start != null && canTeleport) {
+                Text("Teleport")
+            }
         }
 
         Text("Connect them", style = MaterialTheme.typography.titleSmall)

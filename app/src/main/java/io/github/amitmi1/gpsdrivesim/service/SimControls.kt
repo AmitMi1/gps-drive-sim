@@ -1,5 +1,6 @@
 package io.github.amitmi1.gpsdrivesim.service
 
+import io.github.amitmi1.gpsdrivesim.core.GeoPoint
 import io.github.amitmi1.gpsdrivesim.core.Scenario
 import io.github.amitmi1.gpsdrivesim.route.AppSettings
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -25,6 +26,10 @@ object SimControls {
     /** Scenario requests: a new [ScenarioRequest.id] tells the service to act on it. */
     private val _scenarioRequests = MutableStateFlow(ScenarioRequest(0, null))
     val scenarioRequests: StateFlow<ScenarioRequest> = _scenarioRequests.asStateFlow()
+
+    /** Where a teleport holds the phone. Changing it while holding moves there on the next tick. */
+    private val _holdPoint = MutableStateFlow<GeoPoint?>(null)
+    val holdPoint: StateFlow<GeoPoint?> = _holdPoint.asStateFlow()
 
     private var store: AppSettings? = null
 
@@ -57,6 +62,10 @@ object SimControls {
             )
         }
         store?.saveDriveSettings(_settings.value)
+    }
+
+    fun teleportTo(point: GeoPoint) {
+        _holdPoint.value = point
     }
 
     fun setPaused(value: Boolean) {

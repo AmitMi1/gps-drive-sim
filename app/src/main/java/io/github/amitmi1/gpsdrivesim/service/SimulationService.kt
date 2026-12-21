@@ -17,6 +17,7 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import io.github.amitmi1.gpsdrivesim.MainActivity
 import io.github.amitmi1.gpsdrivesim.R
+import io.github.amitmi1.gpsdrivesim.core.Scenario
 import io.github.amitmi1.gpsdrivesim.core.ScenarioEngine
 import io.github.amitmi1.gpsdrivesim.core.ScenarioStatus
 import io.github.amitmi1.gpsdrivesim.core.ShapedFix
@@ -41,7 +42,8 @@ import java.util.concurrent.TimeUnit
  *
  * Drives the route selected in [RouteStore], following the live [SimControls] (speed, pause,
  * restart, update rate, accuracy, curve slowing, time multiplier), applying GPS noise and test
- * scenarios.
+ * scenarios. With [ACTION_HOLD] it instead holds the phone still at [SimControls.holdPoint]
+ * (a teleport), with the same output settings, noise and scenarios.
  */
 class SimulationService : Service() {
 
@@ -69,6 +71,7 @@ class SimulationService : Service() {
             ACTION_STOP -> stopSimulation()
             ACTION_PAUSE -> SimControls.setPaused(true)
             ACTION_RESUME -> SimControls.setPaused(false)
+            ACTION_HOLD -> startHold()
             else -> startSimulation()
         }
         if (intent?.action == ACTION_PAUSE || intent?.action == ACTION_RESUME) {
@@ -79,34 +82,28 @@ class SimulationService : Service() {
         return START_NOT_STICKY
     }
 
-    private fun startSimulation() {
-        if (loop?.isActive == true) return
-
+    /** Goes to the foreground and opens the mock providers. Returns false when that failed. */
+    private fun beginPublishing(holding: Boolean, checkBeforeOpening: () -> Boolean = { true }): Boolean {
         // startForeground must run promptly after startForegroundService, before anything that can fail.
         try {
             ServiceCompat.startForeground(
-                this, NOTIFICATION_ID, buildNotification(null),
+                this, NOTIFICATION_ID, buildNotification(null, holding = holding),
                 ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION,
             )
         } catch (e: SecurityException) {
             fail(SimError.MissingLocationPermission, e)
-            return
+            return false
         }
-
-        val planned = RouteStore.selected.value
-        if (planned == null) {
-            fail(SimError.NoRoute, IllegalStateException("Choose a route before starting"))
-            return
-        }
+        if (!checkBeforeOpening()) return false
 
         try {
             publisher.start()
         } catch (e: SecurityException) {
             fail(SimError.NotMockLocationApp, e)
-            return
+            return false
         } catch (e: RuntimeException) {
             fail(SimError.Unexpected, e)
-            return
+            return false
         }
 
         fused.start { status, detail ->
@@ -115,6 +112,18 @@ class SimulationService : Service() {
         }
 
         acquireWakeLock()
+        return true
+    }
+
+    private fun startSimulation() {
+        if (loop?.isActive == true) return
+
+        val planned = RouteStore.selected.value
+        val ok = beginPublishing(holding = false) {
+            if (planned == null) fail(SimError.NoRoute, IllegalStateException("Choose a route before starting"))
+            planned != null
+        }
+        if (!ok || planned == null) return
 
         val initial = SimControls.settings.value
         SimControls.resetPlayback()
@@ -200,6 +209,82 @@ class SimulationService : Service() {
     }
 
     /**
+     * Teleport: publishes [SimControls.holdPoint] at the update rate, standing still (speed 0, no
+     * bearing), with the current accuracy, noise and scenarios. A new hold point moves there at once.
+     */
+    private fun startHold() {
+        if (loop?.isActive == true) {
+            // Already holding: the loop picks up the new point by itself. A running drive is left alone.
+            return
+        }
+        val first = SimControls.holdPoint.value
+        val ok = beginPublishing(holding = true) {
+            if (first == null) fail(SimError.NoRoute, IllegalStateException("Choose a point to teleport to"))
+            first != null
+        }
+        if (!ok) return
+
+        val initial = SimControls.settings.value
+        SimControls.resetPlayback()
+        var scenarioSeen = SimControls.scenarioRequests.value.id
+        val engine = ScenarioEngine()
+        SimRepository.update {
+            SimState(
+                phase = SimPhase.Holding,
+                updateHz = initial.updateHz,
+                accuracyMeters = initial.accuracyMeters,
+                fusedStatus = it.fusedStatus,
+            )
+        }
+
+        loop = scope.launch {
+            var lastNanos = SystemClock.elapsedRealtimeNanos()
+            var nextTickMs = SystemClock.elapsedRealtime()
+            var elapsed = 0.0
+            var lastNotificationMs = 0L
+            var dt = 0.0
+            while (isActive) {
+                val settings = SimControls.settings.value
+                val point = SimControls.holdPoint.value ?: break
+                SimControls.scenarioRequests.value.let { req ->
+                    if (req.id != scenarioSeen) {
+                        scenarioSeen = req.id
+                        when (val s = req.scenario) {
+                            null -> engine.cancel()
+                            // Nothing is moving, so there is nothing to stop.
+                            is Scenario.Standstill -> Unit
+                            else -> engine.trigger(s)
+                        }
+                    }
+                }
+                val fix = SimFix(
+                    lat = point.lat, lon = point.lon, altitude = point.altitude ?: 30.0,
+                    speedMps = 0.0, bearingDeg = 0.0,
+                    distanceDoneMeters = 0.0, distanceLeftMeters = 0.0,
+                    elapsedSeconds = elapsed, arrived = false,
+                )
+                val shaped = engine.shape(fix, dt, settings.accuracyMeters, settings.noiseMeters.toDouble())
+                if (!emit(fix, shaped, settings, paused = false, eta = null, curveLimitKmh = null,
+                        scenario = engine.status, phase = SimPhase.Holding)) break
+
+                val nowMs = SystemClock.elapsedRealtime()
+                if (nowMs - lastNotificationMs >= 1000) {
+                    lastNotificationMs = nowMs
+                    notificationManager.notify(NOTIFICATION_ID, buildNotification(fix, false, engine.status, settings, holding = true))
+                }
+
+                nextTickMs += 1000L / settings.updateHz
+                val wait = nextTickMs - SystemClock.elapsedRealtime()
+                if (wait > 0) delay(wait) else nextTickMs = SystemClock.elapsedRealtime()
+                val now = SystemClock.elapsedRealtimeNanos()
+                dt = (now - lastNanos) / 1e9
+                lastNanos = now
+                elapsed += dt
+            }
+        }
+    }
+
+    /**
      * Publishes [shaped] (the exact [fix] after noise and scenarios), unless a signal gap holds it
      * back. Returns false when publishing is no longer possible and the run was stopped.
      */
@@ -211,6 +296,7 @@ class SimulationService : Service() {
         eta: Double?,
         curveLimitKmh: Double?,
         scenario: ScenarioStatus?,
+        phase: SimPhase = if (fix.arrived) SimPhase.Arrived else SimPhase.Running,
     ): Boolean {
         val accuracy = shaped.accuracyMeters
         try {
@@ -229,7 +315,7 @@ class SimulationService : Service() {
         }
         SimRepository.update {
             it.copy(
-                phase = if (fix.arrived) SimPhase.Arrived else SimPhase.Running,
+                phase = phase,
                 fix = fix,
                 fixesPublished = it.fixesPublished + if (shaped.publish) 1 else 0,
                 lastFixPublished = shaped.publish,
@@ -276,7 +362,7 @@ class SimulationService : Service() {
 
     override fun onDestroy() {
         teardown()
-        if (SimRepository.state.value.phase == SimPhase.Running || SimRepository.state.value.phase == SimPhase.Arrived) {
+        if (SimRepository.state.value.phase in setOf(SimPhase.Running, SimPhase.Arrived, SimPhase.Holding)) {
             SimRepository.update { it.copy(phase = SimPhase.Idle, fusedStatus = FusedStatus.Off) }
         }
         scope.cancel()
@@ -305,6 +391,7 @@ class SimulationService : Service() {
         paused: Boolean = false,
         scenario: ScenarioStatus? = null,
         settings: DriveSettings = SimControls.settings.value,
+        holding: Boolean = false,
     ): Notification {
         val open = PendingIntent.getActivity(
             this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE,
@@ -317,7 +404,7 @@ class SimulationService : Service() {
             Intent(this, SimulationService::class.java).setAction(if (paused) ACTION_RESUME else ACTION_PAUSE),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
-        val content = NotificationText.of(fix, paused, scenario, settings)
+        val content = NotificationText.of(fix, paused, scenario, settings, holding)
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_drive)
             .setContentTitle(content.title)
@@ -326,7 +413,7 @@ class SimulationService : Service() {
             .setContentIntent(open)
             .apply {
                 // After arrival there is nothing to pause.
-                if (fix?.arrived != true) {
+                if (fix?.arrived != true && !holding) {
                     addAction(0, getString(if (paused) R.string.action_resume else R.string.action_pause), pauseOrResume)
                 }
             }
@@ -345,8 +432,11 @@ class SimulationService : Service() {
         const val ACTION_STOP = "io.github.amitmi1.gpsdrivesim.STOP"
         const val ACTION_PAUSE = "io.github.amitmi1.gpsdrivesim.PAUSE"
         const val ACTION_RESUME = "io.github.amitmi1.gpsdrivesim.RESUME"
+        const val ACTION_HOLD = "io.github.amitmi1.gpsdrivesim.HOLD"
 
         fun startIntent(context: Context) = Intent(context, SimulationService::class.java).setAction(ACTION_START)
+        /** Teleport to [SimControls.holdPoint]; set it with [SimControls.teleportTo] first. */
+        fun holdIntent(context: Context) = Intent(context, SimulationService::class.java).setAction(ACTION_HOLD)
         fun stopIntent(context: Context) = Intent(context, SimulationService::class.java).setAction(ACTION_STOP)
     }
 }

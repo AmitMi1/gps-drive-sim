@@ -87,7 +87,7 @@ class MockLocationInstrumentedTest {
     @After
     fun tearDown() {
         context.startService(SimulationService.stopIntent(context))
-        waitUntil(5_000) { SimRepository.state.value.phase != SimPhase.Running && SimRepository.state.value.phase != SimPhase.Arrived }
+        waitUntil(5_000) { SimRepository.state.value.phase !in setOf(SimPhase.Running, SimPhase.Arrived, SimPhase.Holding) }
         scenario?.close()
         SimControls.update { DriveSettings() }
         SimControls.resetPlayback()
@@ -428,6 +428,37 @@ class MockLocationInstrumentedTest {
             val dt = samples[i].first - samples[i - 1].first
             if (dt > 0) assertTrue("braked too hard", (samples[i - 1].second - samples[i].second) / dt <= 2.5)
         }
+    }
+
+    @Test
+    fun teleportHoldsTheSpotAndMovesWhenAsked() {
+        setMockLocationApp(allowed = true)
+        val first = GeoPoint(32.0853, 34.7818)
+        SimControls.teleportTo(first)
+        scenario = ActivityScenario.launch(MainActivity::class.java)
+        ContextCompat.startForegroundService(context, SimulationService.holdIntent(context))
+        assertTrue(
+            "teleport did not start, state=${SimRepository.state.value}",
+            waitUntil(10_000) { SimRepository.state.value.phase == SimPhase.Holding },
+        )
+        SystemClock.sleep(1_200)
+
+        val held = collectPlatformFixes(LocationManager.GPS_PROVIDER, durationMs = 3_500)
+        assertTrue("fixes must keep coming while holding, got ${held.size}", held.size >= 2)
+        for (l in held) {
+            assertTrue("location not flagged as mock", isMock(l))
+            assertEquals(0f, l.speed, 0.01f)
+            assertTrue("not at the teleport point", Geo.distance(first, GeoPoint(l.latitude, l.longitude)) < 0.5)
+        }
+
+        // A new point while holding moves there on the next tick, without restarting.
+        val second = GeoPoint(31.7683, 35.2137)
+        SimControls.teleportTo(second)
+        SystemClock.sleep(1_500)
+        val moved = collectPlatformFixes(LocationManager.GPS_PROVIDER, durationMs = 2_500)
+        assertTrue(moved.isNotEmpty())
+        assertTrue("did not move to the new point", Geo.distance(second, GeoPoint(moved.last().latitude, moved.last().longitude)) < 0.5)
+        assertEquals(SimPhase.Holding, SimRepository.state.value.phase)
     }
 
     private fun startDrive() {

@@ -12,8 +12,18 @@ data class NotificationText(val title: String, val text: String) {
             paused: Boolean,
             scenario: ScenarioStatus?,
             settings: DriveSettings,
+            holding: Boolean = false,
         ): NotificationText {
-            if (fix == null) return NotificationText("Starting the drive…", "Preparing the route")
+            if (fix == null) {
+                return if (holding) NotificationText("Teleporting…", "Preparing the location")
+                else NotificationText("Starting the drive…", "Preparing the route")
+            }
+            if (holding) {
+                return NotificationText(
+                    String.format(Locale.US, "Teleported · %.5f, %.5f", fix.lat, fix.lon),
+                    scenario?.let(::scenarioLine) ?: "Standing still · publishing at ${settings.updateHz} Hz",
+                )
+            }
             val left = String.format(Locale.US, "%.1f km left", fix.distanceLeftMeters / 1000)
             val speed = String.format(Locale.US, "%.0f km/h", fix.speedMps * 3.6)
             return when {

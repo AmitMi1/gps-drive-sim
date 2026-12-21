@@ -56,11 +56,12 @@ import io.github.amitmi1.gpsdrivesim.ui.components.SheetHandle
 import io.github.amitmi1.gpsdrivesim.ui.components.WarpBanner
 
 /** What the bottom sheet shows. */
-enum class SheetMode { Setup, Takeover, Plan, Drive, Arrived }
+enum class SheetMode { Setup, Takeover, Plan, Drive, Arrived, Hold }
 
 fun sheetMode(state: SimState, setup: SetupStatus): SheetMode = when {
     state.phase == SimPhase.Arrived -> SheetMode.Arrived
     state.phase == SimPhase.Running -> SheetMode.Drive
+    state.phase == SimPhase.Holding -> SheetMode.Hold
     state.phase == SimPhase.Error && state.error == SimError.NotMockLocationApp && !setup.mockAppSelected -> SheetMode.Takeover
     setup.blocking -> SheetMode.Setup
     else -> SheetMode.Plan
@@ -105,10 +106,14 @@ fun MainLayout(
     var topPx by remember { mutableIntStateOf(0) }
     var sheetPx by remember { mutableIntStateOf(0) }
     val mode = sheetMode(state, setup)
-    val driving = mode == SheetMode.Drive || mode == SheetMode.Arrived
+    val driving = mode == SheetMode.Drive || mode == SheetMode.Arrived || mode == SheetMode.Hold
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
-        val maxSheet = maxHeight * if (driving && expanded) 0.85f else 0.7f
+        val maxSheet = maxHeight * when {
+            driving && expanded -> 0.85f
+            mode == SheetMode.Hold -> 0.6f
+            else -> 0.7f
+        }
         map(with(density) { topPx.toDp() }, with(density) { sheetPx.toDp() })
 
         // Top: fast-forward banner, mock state pill, follow-car toggle.
@@ -160,6 +165,9 @@ fun MainLayout(
                 when (mode) {
                     SheetMode.Drive -> DriveSheetBody(state, settings, setup, readBack, actions, expanded, onExpandedChange)
                     SheetMode.Arrived -> SheetScroll { ArrivedContent(state) }
+                    SheetMode.Hold -> SheetScroll {
+                        HoldContent(state, settings, readBack, actions::changeSettings, actions::trigger, actions::endScenario)
+                    }
                     SheetMode.Setup -> SheetScroll {
                         SetupContent(setup, actions::openDeveloperOptions, actions::requestLocationPermission, actions::requestNotifications)
                     }
@@ -261,6 +269,9 @@ private fun BottomBar(mode: SheetMode, state: SimState, setup: SetupStatus, rout
                 onStop = actions::stopDrive,
                 onRestart = actions::restart,
             )
+            SheetMode.Hold -> OutlinedButton(onClick = actions::stopDrive, modifier = Modifier.fillMaxWidth().height(52.dp)) {
+                Text("Stop teleport", style = MaterialTheme.typography.titleSmall)
+            }
             SheetMode.Arrived -> Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(onClick = actions::restart, modifier = Modifier.weight(1f).height(52.dp)) {
                     Text("Drive again", style = MaterialTheme.typography.titleSmall)

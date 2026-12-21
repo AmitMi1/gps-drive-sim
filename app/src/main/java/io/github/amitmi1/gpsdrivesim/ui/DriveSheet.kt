@@ -70,6 +70,8 @@ fun mockPillText(state: SimState, setupNeeded: Boolean): String = when {
         "blocked · not publishing"
     setupNeeded -> "blocked · setup needed"
     state.phase == SimPhase.Arrived -> "at destination · ${state.updateHz} Hz"
+    state.phase == SimPhase.Holding && !state.lastFixPublished -> "signal gap"
+    state.phase == SimPhase.Holding -> "holding still · ${state.updateHz} Hz"
     state.phase != SimPhase.Running -> "idle"
     state.paused -> "paused"
     !state.lastFixPublished -> state.scenario?.remainingSeconds?.let { String.format(Locale.US, "signal gap · %.0f s", it.coerceAtLeast(0.0)) }
@@ -230,6 +232,15 @@ fun DriveTabContent(state: SimState, settings: DriveSettings, onChange: Settings
             }
         }
 
+        OutputSettings(settings, onChange)
+    }
+}
+
+/** Update rate and reported accuracy: what every location carries, driving or holding still. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun OutputSettings(settings: DriveSettings, onChange: SettingsChange) {
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         TitleWithInfo(
             "Update rate",
             "How often a new location is sent to the phone. A phone's GPS normally reports once per second " +
@@ -255,7 +266,7 @@ fun DriveTabContent(state: SimState, settings: DriveSettings, onChange: Settings
                 "Reported accuracy",
                 "Every location carries an accuracy value: the radius in which the true position should lie (the " +
                     "pale circle around the dot in map apps). This only changes that number; the locations stay " +
-                    "exactly on the route. To make them really wander, use GPS noise on the Test tab. Good outdoor " +
+                    "exactly in place. To make them really wander, use GPS noise. Good outdoor " +
                     "GPS is about 3 to 5 m.",
                 bold = false,
                 style = MaterialTheme.typography.titleSmall,
@@ -280,7 +291,8 @@ fun TestTabContent(
     onTrigger: (Scenario) -> Unit,
     onEndScenario: () -> Unit,
 ) {
-    val canTrigger = state.phase == SimPhase.Running && state.scenario == null
+    val holding = state.phase == SimPhase.Holding
+    val canTrigger = (state.phase == SimPhase.Running || holding) && state.scenario == null
     var gapS by rememberSaveable { mutableStateOf("30") }
     var dropS by rememberSaveable { mutableStateOf("20") }
     var dropM by rememberSaveable { mutableStateOf("80") }
@@ -334,7 +346,7 @@ fun TestTabContent(
             bold = false,
             style = MaterialTheme.typography.labelLarge,
         )
-        if (state.phase != SimPhase.Running) {
+        if (state.phase != SimPhase.Running && !holding) {
             Text("Available while driving.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         val active = state.scenario?.label
@@ -365,7 +377,7 @@ fun TestTabContent(
             build = { jumpM.positive()?.let { Scenario.PositionJump(it) } },
             onTrigger = onTrigger,
         )
-        ScenarioRow(
+        if (!holding) ScenarioRow(
             "Standstill", "Stop, drive on",
             "The car brakes normally, waits, then drives on, as at a traffic light.",
             enabled = canTrigger, isActive = active == "Standstill" || active == "Braking to standstill",
@@ -473,7 +485,7 @@ fun StatusTabContent(state: SimState, providers: ProviderStatus, readBack: ReadB
             bold = false,
         )
         Column {
-            val running = state.phase == SimPhase.Running || state.phase == SimPhase.Arrived
+            val running = state.phase == SimPhase.Running || state.phase == SimPhase.Arrived || state.phase == SimPhase.Holding
             val good = SimTheme.colors.start
             StatusRow("Mock location app", if (providers.mockAppSelected) "GPS Drive Sim" else "Not this app",
                 if (providers.mockAppSelected) androidx.compose.ui.graphics.Color.Unspecified else MaterialTheme.colorScheme.error)
@@ -496,26 +508,64 @@ fun StatusTabContent(state: SimState, providers: ProviderStatus, readBack: ReadB
             )
         }
 
-        SheetCard {
+        ReadBackCard(readBack)
+    }
+}
+
+/** The location other apps receive, read back from Android's GPS provider. */
+@Composable
+fun ReadBackCard(readBack: ReadBack?) {
+    SheetCard {
+        TitleWithInfo(
+            "Check: what other apps see",
+            "The location Android's GPS reports right now, read the same way any other app reads it. If it " +
+                "matches the car, the locations are reaching other apps. \u201cMarked as simulated\u201d is " +
+                "Android's own mock flag: apps can always check it, and GPS Drive Sim does not hide it.",
+            style = MaterialTheme.typography.titleSmall,
+            bold = false,
+        )
+        if (readBack == null) {
+            Text("Waiting for the first location…", style = MaterialTheme.typography.bodySmall)
+        } else {
+            Text("GPS provider reports", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(
+                String.format(Locale.US, "%.5f, %.5f · ±%.0f m · %.0f km/h", readBack.lat, readBack.lon, readBack.accuracyMeters, readBack.speedKmh),
+                style = MaterialTheme.typography.bodyMedium.merge(Readout.body),
+            )
+            Text("Marked as simulated: " + if (readBack.markedAsMock) "yes" else "no", style = MaterialTheme.typography.bodyMedium)
+        }
+    }
+}
+
+/** Teleported: the phone stands still at one spot. */
+@Composable
+fun HoldContent(state: SimState, settings: DriveSettings, readBack: ReadBack?, onChange: SettingsChange,
+                onTrigger: (Scenario) -> Unit, onEndScenario: () -> Unit) {
+    val fix = state.fix
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column {
             TitleWithInfo(
-                "Check: what other apps see",
-                "The location Android's GPS reports right now, read the same way any other app reads it. If it " +
-                    "moves with the car, the drive is reaching other apps. \u201cMarked as simulated\u201d is " +
-                    "Android's own mock flag: apps can always check it, and GPS Drive Sim does not hide it.",
-                style = MaterialTheme.typography.titleSmall,
+                "Teleported",
+                "The phone reports this one spot, standing still (speed 0), until you press Stop. Tap the map, " +
+                    "or teleport again, to move instantly to another spot. Apps see a jump, as if the phone had " +
+                    "been switched off and carried there.",
+                style = MaterialTheme.typography.titleLarge,
                 bold = false,
             )
-            if (readBack == null) {
-                Text("Waiting for the first location…", style = MaterialTheme.typography.bodySmall)
-            } else {
-                Text("GPS provider reports", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Text(
-                    String.format(Locale.US, "%.5f, %.5f · ±%.0f m · %.0f km/h", readBack.lat, readBack.lon, readBack.accuracyMeters, readBack.speedKmh),
-                    style = MaterialTheme.typography.bodyMedium.merge(Readout.body),
-                )
-                Text("Marked as simulated: " + if (readBack.markedAsMock) "yes" else "no", style = MaterialTheme.typography.bodyMedium)
-            }
+            Text(
+                fix?.let { String.format(Locale.US, "%.5f, %.5f", it.lat, it.lon) } ?: "Starting…",
+                style = MaterialTheme.typography.bodyLarge.merge(Readout.body),
+            )
+            Text(
+                "Tap the map to move there.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
+        OutputSettings(settings, onChange)
+        HorizontalDivider()
+        TestTabContent(state, settings, onChange, onTrigger, onEndScenario)
+        ReadBackCard(readBack)
     }
 }
 
