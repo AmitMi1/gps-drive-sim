@@ -13,11 +13,36 @@ nothing to hide that.
 |---|---|---|
 | 1 | Plan and risks | done |
 | 2 | Foreground service and mock provider, hard-coded straight route, location read-back test | done: tests pass on an Android 15 emulator (Google Play) and a Galaxy S24 Ultra (Android 16); a 4-minute drive with the screen off and the app in the background published every 1 Hz fix |
-| 3 | OSRM routing, GPX import | not started |
+| 3 | OSRM routing, GPX import | code written, core tests pass; device tests not yet run |
 | 4 | Map UI and speed controls | not started |
 | 5 | Test scenarios and average-speed zones | not started |
 
-The step 2 build drives a fixed ~3 km straight line at 50 km/h.
+The current build drives the chosen route at a fixed 50 km/h. Speed controls and the map come in step 4.
+
+## Choosing a route
+
+- **Route by road:** type the start and destination as `latitude, longitude` (for example
+  `32.0700, 34.7800`) and tap *Route by road*. The route comes from an OSRM server.
+- **Straight line:** same fields, *Straight line*. Useful when routing fails or for off-road tests.
+- **Import GPX:** pick a `.gpx` file. Track points are used (all segments, in order), otherwise route
+  points, otherwise waypoints. Elevations (`<ele>`) become the altitude of the fixes. Timestamps in the
+  file are ignored: the drive is re-timed by the speed profile.
+
+The selected route is saved and survives app restarts.
+
+### Routing server
+
+The default is the public OSRM demo server, `https://router.project-osrm.org`. Its
+[usage policy](https://github.com/Project-OSRM/osrm-backend/wiki/Api-usage-policy) forbids excessive use, asks for
+an identifying User-Agent, and asks apps to show attribution for OSRM and OpenStreetMap data (ODbL); it gives no
+uptime guarantee. The app spaces requests at least 1.1 s apart (a conservative choice; the policy names no fixed
+rate), sends its own User-Agent, shows the attribution under road routes, and after an HTTP 429 waits for the
+server's Retry-After before trying again.
+
+To self-host, run OSRM (for example the `osrm/osrm-backend` Docker image with an extract from
+[Geofabrik](https://download.geofabrik.de/)) and enter its URL, such as `http://192.168.0.10:5000`, in the
+*OSRM server URL* field. Errors are shown in plain words with buttons to fall back to a straight line or a
+GPX file.
 
 ## Setup on the phone or emulator
 
@@ -36,7 +61,7 @@ The step 2 build drives a fixed ~3 km straight line at 50 km/h.
 Requirements: Android Studio (recent), JDK 17 or newer, Android SDK platform 37 (compile) – the app targets API 36.
 
 ```bash
-./gradlew :core:test                  # pure-Kotlin unit tests: geodesy, route interpolation, speed profile
+./gradlew :core:test                  # pure-Kotlin unit tests: geodesy, routes, speed profile, OSRM client, GPX
 ./gradlew :app:connectedDebugAndroidTest   # on a connected device or running emulator
 ./gradlew :app:installDebug
 ```
@@ -51,10 +76,13 @@ provider test.
 
 ## Project layout
 
-- `core/` – plain Kotlin, no Android imports: `Geo` (distance, bearing, great-circle interpolation),
+- `core/` – plain Kotlin, no Android imports: `OsrmRouter` (rate-limited OSRM client with error mapping),
+  `GpxParser` (GPX 1.0/1.1; DTDs and external entities refused), `Polyline`, `Coordinates`,
+  `Geo` (distance, bearing, great-circle interpolation),
   `Route` (sample a polyline by distance), `SpeedProfile` (acceleration ~2 m/s², braking to stop at the
   destination), `Simulator` (time-based: a late tick never makes the car drift).
-- `app/` – Android: `SimulationService` (foreground service, partial wake lock, 1 Hz loop),
+- `app/` – Android: `RoutePlanner` and `RouteStore` (build, select and save the route),
+  `SimulationService` (foreground service, partial wake lock, 1 Hz loop),
   `MockLocationPublisher` (GPS + network test providers), `FusedMockPublisher` (Google fused provider
   mock mode), a Compose status screen, and the instrumented test.
 
@@ -67,8 +95,9 @@ provider test.
   fused location may not see the drive.
 - **Only one mock location app** can be active on a device at a time. Choosing another app stops the
   drive with an error.
-- **Altitude** is a fixed value for now (30 m). OSRM routes carry no elevation; GPX elevations will be
-  used in step 3.
+- **Altitude:** OSRM routes carry no elevation, so road and straight-line drives use a fixed 30 m. GPX
+  elevations are used when the file has them.
+- **The device test `routesByRoadThroughTheOsrmServer`** sends one real request to the public demo server.
 - **Stopping:** when the drive reaches the end of the route the app keeps reporting the final position
   (standing still), like a real receiver, until you press Stop.
 - **Wireless debugging** (adb over Wi-Fi) disconnects when the phone's screen turns off. The drive keeps

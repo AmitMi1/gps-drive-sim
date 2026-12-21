@@ -41,6 +41,7 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.amitmi1.gpsdrivesim.MockLocationAppCheck
+import io.github.amitmi1.gpsdrivesim.route.RouteStore
 import io.github.amitmi1.gpsdrivesim.service.SimError
 import io.github.amitmi1.gpsdrivesim.service.SimPhase
 import io.github.amitmi1.gpsdrivesim.service.SimRepository
@@ -70,6 +71,7 @@ fun StatusScreen() {
         }
     }
 
+    val selectedRoute by RouteStore.selected.collectAsStateWithLifecycle()
     val running = state.phase == SimPhase.Running || state.phase == SimPhase.Arrived
     val readBack = rememberGpsReadBack(enabled = running && hasLocationPermission)
 
@@ -84,7 +86,7 @@ fun StatusScreen() {
             ) {
                 Text("GPS Drive Sim", style = MaterialTheme.typography.headlineSmall)
                 Text(
-                    "Step 2 test build: drives a fixed straight line at 50 km/h.",
+                    "Step 3 test build: choose a route, then Start. Drives at 50 km/h.",
                     style = MaterialTheme.typography.bodySmall,
                 )
 
@@ -105,9 +107,11 @@ fun StatusScreen() {
                     )
                 }
 
+                RoutePlanningCard(enabled = !running)
+
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     Button(
-                        enabled = !running,
+                        enabled = !running && selectedRoute != null,
                         onClick = {
                             val permissions = buildList {
                                 add(Manifest.permission.ACCESS_FINE_LOCATION)
@@ -125,6 +129,7 @@ fun StatusScreen() {
 
                 InfoCard("Simulation") {
                     Line("State", state.phase.name)
+                    if (running) state.routeName?.let { Line("Route", it) }
                     val fix = state.fix
                     if (fix != null) {
                         Line("Position", String.format(Locale.US, "%.6f, %.6f", fix.lat, fix.lon))

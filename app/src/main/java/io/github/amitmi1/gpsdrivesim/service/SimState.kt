@@ -13,6 +13,8 @@ enum class SimError {
     NotMockLocationApp,
     /** Location permission was not granted, so the location foreground service cannot start. */
     MissingLocationPermission,
+    /** Start was pressed before a route was chosen. */
+    NoRoute,
     Unexpected,
 }
 
@@ -24,6 +26,7 @@ data class SimState(
     val fix: SimFix? = null,
     val targetSpeedKmh: Double = 0.0,
     val routeLengthMeters: Double = 0.0,
+    val routeName: String? = null,
     val updateHz: Int = 1,
     val accuracyMeters: Float = 5f,
     val error: SimError? = null,

@@ -17,10 +17,9 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import io.github.amitmi1.gpsdrivesim.MainActivity
 import io.github.amitmi1.gpsdrivesim.R
-import io.github.amitmi1.gpsdrivesim.core.GeoPoint
-import io.github.amitmi1.gpsdrivesim.core.Route
 import io.github.amitmi1.gpsdrivesim.core.SimFix
 import io.github.amitmi1.gpsdrivesim.core.Simulator
+import io.github.amitmi1.gpsdrivesim.route.RouteStore
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -36,7 +35,7 @@ import java.util.concurrent.TimeUnit
  * Foreground service that runs the drive and publishes one mock fix per tick, with the screen off
  * and while other apps are in front.
  *
- * Step 2: the route is a hard-coded straight line at a fixed target speed.
+ * Drives the route selected in [RouteStore] at a fixed target speed (speed controls come in step 4).
  */
 class SimulationService : Service() {
 
@@ -52,6 +51,7 @@ class SimulationService : Service() {
         publisher = MockLocationPublisher(getSystemService(LocationManager::class.java))
         fused = FusedMockPublisher(applicationContext)
         notificationManager = getSystemService(NotificationManager::class.java)
+        RouteStore.init(applicationContext)
         createChannel()
     }
 
@@ -80,6 +80,12 @@ class SimulationService : Service() {
             return
         }
 
+        val planned = RouteStore.selected.value
+        if (planned == null) {
+            fail(SimError.NoRoute, IllegalStateException("Choose a route before starting"))
+            return
+        }
+
         try {
             publisher.start()
         } catch (e: SecurityException) {
@@ -97,7 +103,7 @@ class SimulationService : Service() {
 
         acquireWakeLock()
 
-        val simulator = Simulator(DemoRoute.route, DemoRoute.TARGET_SPEED_KMH)
+        val simulator = Simulator(planned.route, DEFAULT_TARGET_SPEED_KMH)
         val hz = DEFAULT_UPDATE_HZ
         val accuracy = DEFAULT_ACCURACY_M
         SimRepository.update {
@@ -105,6 +111,7 @@ class SimulationService : Service() {
                 phase = SimPhase.Running,
                 targetSpeedKmh = simulator.targetSpeedKmh,
                 routeLengthMeters = simulator.route.lengthMeters,
+                routeName = planned.name,
                 updateHz = hz,
                 accuracyMeters = accuracy,
                 fusedStatus = it.fusedStatus,
@@ -237,16 +244,9 @@ class SimulationService : Service() {
         const val ACTION_STOP = "io.github.amitmi1.gpsdrivesim.STOP"
         const val DEFAULT_UPDATE_HZ = 1
         const val DEFAULT_ACCURACY_M = 5f
+        const val DEFAULT_TARGET_SPEED_KMH = 50.0
 
         fun startIntent(context: Context) = Intent(context, SimulationService::class.java).setAction(ACTION_START)
         fun stopIntent(context: Context) = Intent(context, SimulationService::class.java).setAction(ACTION_STOP)
     }
-}
-
-/** Step 2 placeholder: a straight ~3 km line driven at 50 km/h. Replaced by real routing in step 3. */
-object DemoRoute {
-    val START = GeoPoint(32.0700, 34.7800)
-    val END = GeoPoint(32.0950, 34.7900)
-    const val TARGET_SPEED_KMH = 50.0
-    val route: Route by lazy { Route.straight(START, END) }
 }

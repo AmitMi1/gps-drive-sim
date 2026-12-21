@@ -10,6 +10,8 @@ object MockLocationAppCheck {
     /** True when this app is chosen under Developer options > Select mock location app. */
     fun isSelected(context: Context): Boolean {
         val appOps = context.getSystemService(AppOpsManager::class.java)
+        // Still the documented way to read another op's mode for our own uid on API 29+.
+        @Suppress("DEPRECATION")
         val mode = appOps.unsafeCheckOpNoThrow(AppOpsManager.OPSTR_MOCK_LOCATION, Process.myUid(), context.packageName)
         return mode == AppOpsManager.MODE_ALLOWED
     }

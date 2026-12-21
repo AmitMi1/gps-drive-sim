@@ -15,5 +15,7 @@ kotlin {
 }
 
 dependencies {
+    // JSON tree parsing only (no serialization compiler plugin needed).
+    implementation(libs.kotlinx.serialization.json)
     testImplementation(libs.junit)
 }

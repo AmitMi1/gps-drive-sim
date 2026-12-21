@@ -23,12 +23,21 @@ import com.google.android.gms.location.LocationServices
 import com.google.android.gms.location.Priority
 import io.github.amitmi1.gpsdrivesim.core.Geo
 import io.github.amitmi1.gpsdrivesim.core.GeoPoint
-import io.github.amitmi1.gpsdrivesim.service.DemoRoute
+import io.github.amitmi1.gpsdrivesim.core.GpxParser
+import io.github.amitmi1.gpsdrivesim.core.OsrmRouter
+import io.github.amitmi1.gpsdrivesim.core.RoutingError
+import io.github.amitmi1.gpsdrivesim.core.RoutingResult
+import io.github.amitmi1.gpsdrivesim.route.PlannedRoute
+import io.github.amitmi1.gpsdrivesim.route.RoutePlanner
+import io.github.amitmi1.gpsdrivesim.route.RouteSource
+import io.github.amitmi1.gpsdrivesim.route.RouteStore
+import io.github.amitmi1.gpsdrivesim.route.UrlConnectionFetcher
 import io.github.amitmi1.gpsdrivesim.service.SimError
 import io.github.amitmi1.gpsdrivesim.service.SimPhase
 import io.github.amitmi1.gpsdrivesim.service.SimRepository
 import io.github.amitmi1.gpsdrivesim.service.SimulationService
 import org.junit.After
+import org.junit.Before
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
@@ -59,6 +68,11 @@ class MockLocationInstrumentedTest {
     private val context: Context = InstrumentationRegistry.getInstrumentation().targetContext
     private val locationManager = context.getSystemService(LocationManager::class.java)
     private var scenario: ActivityScenario<MainActivity>? = null
+
+    @Before
+    fun selectDemoRoute() {
+        RouteStore.selectInMemory((RoutePlanner.straightLine(DemoRoute.START, DemoRoute.END) as io.github.amitmi1.gpsdrivesim.route.PlanResult.Ok).route)
+    }
 
     @After
     fun tearDown() {
@@ -155,6 +169,59 @@ class MockLocationInstrumentedTest {
         }
     }
 
+    @Test
+    fun reportsClearErrorWhenNoRouteIsSelected() {
+        setMockLocationApp(allowed = true)
+        RouteStore.selectInMemory(null)
+        startService()
+        assertTrue(
+            "expected NoRoute error, state=${SimRepository.state.value}",
+            waitUntil(10_000) { SimRepository.state.value.error == SimError.NoRoute },
+        )
+    }
+
+    @Test
+    fun drivesAnImportedGpxTrackWithItsElevation() {
+        val gpx = """<?xml version="1.0"?>
+            <gpx version="1.1" creator="test" xmlns="http://www.topografix.com/GPX/1/1">
+              <trk><name>Test hill</name><trkseg>
+                <trkpt lat="32.0700" lon="34.7800"><ele>100</ele></trkpt>
+                <trkpt lat="32.0720" lon="34.7800"><ele>120</ele></trkpt>
+                <trkpt lat="32.0720" lon="34.7830"><ele>140</ele></trkpt>
+              </trkseg></trk>
+            </gpx>"""
+        val track = GpxParser.parse(gpx)
+        RouteStore.selectInMemory(PlannedRoute(track.name!!, RouteSource.Gpx, track.points))
+        setMockLocationApp(allowed = true)
+        startDrive()
+        assertEquals("Test hill", SimRepository.state.value.routeName)
+
+        val fixes = collectPlatformFixes(LocationManager.GPS_PROVIDER, durationMs = 6_000)
+        assertTrue("no fixes", fixes.size >= 4)
+        // First leg heads due north and climbs from 100 m toward 120 m.
+        val last = fixes.last()
+        assertEquals(34.7800, last.longitude, 1e-5)
+        assertTrue("latitude ${last.latitude} not on first leg", last.latitude > 32.0700 && last.latitude < 32.0720)
+        assertTrue("altitude ${last.altitude} not interpolated from GPX", last.altitude > 100.0 && last.altitude < 120.0)
+        assertEquals(0.0, fixes.last { it.hasBearing() }.bearing.toDouble(), 1.0)
+    }
+
+    /** One real request to the routing server configured by default (the public OSRM demo server). */
+    @Test
+    fun routesByRoadThroughTheOsrmServer() {
+        val router = OsrmRouter(OsrmRouter.DEMO_SERVER, UrlConnectionFetcher())
+        val result = router.route(DemoRoute.START, DemoRoute.END)
+        if (result is RoutingResult.Failure && result.error is RoutingError.Network) {
+            assumeTrue("No network on this device: ${result.error.userMessage}", false)
+        }
+        assertTrue("routing failed: ${(result as? RoutingResult.Failure)?.error?.userMessage}", result is RoutingResult.Success)
+        val path = (result as RoutingResult.Success).path
+        assertTrue("too few points: ${path.points.size}", path.points.size >= 10)
+        assertTrue("implausible distance ${path.distanceMeters}", path.distanceMeters in 2_500.0..10_000.0)
+        assertTrue(Geo.distance(DemoRoute.START, path.points.first()) < 300)
+        assertTrue(Geo.distance(DemoRoute.END, path.points.last()) < 300)
+    }
+
     private fun startDrive() {
         startService()
         assertTrue(
@@ -184,10 +251,10 @@ class MockLocationInstrumentedTest {
         shell("appops set ${context.packageName} android:mock_location $mode")
     }
 
-    private fun shell(command: String) {
+    private fun shell(command: String): String {
         val pfd = InstrumentationRegistry.getInstrumentation().uiAutomation.executeShellCommand(command)
         // Reading to the end waits for the command to finish.
-        android.os.ParcelFileDescriptor.AutoCloseInputStream(pfd).use { it.readBytes() }
+        return android.os.ParcelFileDescriptor.AutoCloseInputStream(pfd).use { String(it.readBytes()) }
     }
 
     private fun waitUntil(timeoutMs: Long, condition: () -> Boolean): Boolean {
@@ -201,4 +268,10 @@ class MockLocationInstrumentedTest {
 
     @Suppress("DEPRECATION")
     private fun isMock(l: Location) = if (Build.VERSION.SDK_INT >= 31) l.isMock else l.isFromMockProvider
+}
+
+/** A straight ~3 km line used by the device tests. */
+object DemoRoute {
+    val START = GeoPoint(32.0700, 34.7800)
+    val END = GeoPoint(32.0950, 34.7900)
 }
