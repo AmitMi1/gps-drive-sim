@@ -1,6 +1,10 @@
 package io.github.amitmi1.gpsdrivesim.ui
 
-import android.graphics.Color
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.Path
+import android.view.Gravity
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -10,12 +14,18 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import io.github.amitmi1.gpsdrivesim.core.GeoPoint
+import io.github.amitmi1.gpsdrivesim.ui.theme.SimColors
+import io.github.amitmi1.gpsdrivesim.ui.theme.SimTheme
 import org.maplibre.android.MapLibre
 import org.maplibre.android.camera.CameraPosition
 import org.maplibre.android.camera.CameraUpdateFactory
@@ -24,10 +34,12 @@ import org.maplibre.android.geometry.LatLngBounds
 import org.maplibre.android.maps.MapLibreMap
 import org.maplibre.android.maps.MapView
 import org.maplibre.android.maps.Style
+import org.maplibre.android.style.expressions.Expression
 import org.maplibre.android.style.layers.CircleLayer
 import org.maplibre.android.style.layers.LineLayer
 import org.maplibre.android.style.layers.Property
 import org.maplibre.android.style.layers.PropertyFactory
+import org.maplibre.android.style.layers.SymbolLayer
 import org.maplibre.android.style.sources.GeoJsonSource
 import org.maplibre.geojson.Feature
 import org.maplibre.geojson.FeatureCollection
@@ -38,7 +50,9 @@ import org.maplibre.geojson.Point
 const val MAP_STYLE_URL = "https://tiles.openfreemap.org/styles/liberty"
 
 /**
- * MapLibre map showing the route, its start and destination, and the simulated car.
+ * MapLibre map showing the route, its start and destination, and the simulated car as an arrow
+ * pointing where it drives. [top] and [bottom] are the parts covered by the overlays and the
+ * sheet: the camera keeps the route and the car in the space between them.
  * Taps on the map are reported through [onTap].
  */
 @Composable
@@ -48,11 +62,16 @@ fun RouteMap(
     start: GeoPoint?,
     destination: GeoPoint?,
     car: GeoPoint?,
+    carBearing: Double,
     followCar: Boolean,
+    top: Dp,
+    bottom: Dp,
     onTap: (GeoPoint) -> Unit,
 ) {
     val context = LocalContext.current
+    val density = LocalDensity.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val colors = SimTheme.colors
     val mapView = remember {
         MapLibre.getInstance(context)
         MapView(context).apply { onCreate(null) }
@@ -60,6 +79,10 @@ fun RouteMap(
     var map by remember { mutableStateOf<MapLibreMap?>(null) }
     var style by remember { mutableStateOf<Style?>(null) }
     val currentOnTap by rememberUpdatedState(onTap)
+    val topPx = with(density) { top.roundToPx() }
+    val bottomPx = with(density) { bottom.roundToPx() }
+    val edgePx = with(density) { EDGE_DP.roundToPx() }
+    val pad by rememberUpdatedState(Padding(edgePx, topPx + edgePx, edgePx, bottomPx + edgePx))
 
     DisposableEffect(lifecycle, mapView) {
         val observer = LifecycleEventObserver { _, event ->
@@ -83,30 +106,9 @@ fun RouteMap(
             m.cameraPosition = CameraPosition.Builder().target(LatLng(20.0, 0.0)).zoom(1.0).build()
             m.uiSettings.isRotateGesturesEnabled = false
             m.uiSettings.isTiltGesturesEnabled = false
+            m.uiSettings.isCompassEnabled = false
             m.setStyle(Style.Builder().fromUri(MAP_STYLE_URL)) { st ->
-                st.addSource(GeoJsonSource(SRC_ROUTE))
-                st.addSource(GeoJsonSource(SRC_START))
-                st.addSource(GeoJsonSource(SRC_DEST))
-                st.addSource(GeoJsonSource(SRC_CAR))
-                st.addLayer(
-                    LineLayer("route-line", SRC_ROUTE).withProperties(
-                        PropertyFactory.lineColor(Color.parseColor("#1E6FD9")),
-                        PropertyFactory.lineWidth(5f),
-                        PropertyFactory.lineOpacity(0.85f),
-                        PropertyFactory.lineCap(Property.LINE_CAP_ROUND),
-                        PropertyFactory.lineJoin(Property.LINE_JOIN_ROUND),
-                    ),
-                )
-                st.addLayer(endpointLayer("start-dot", SRC_START, "#2E7D32"))
-                st.addLayer(endpointLayer("dest-dot", SRC_DEST, "#C62828"))
-                st.addLayer(
-                    CircleLayer("car-dot", SRC_CAR).withProperties(
-                        PropertyFactory.circleRadius(9f),
-                        PropertyFactory.circleColor(Color.parseColor("#0B57D0")),
-                        PropertyFactory.circleStrokeColor(Color.WHITE),
-                        PropertyFactory.circleStrokeWidth(3f),
-                    ),
-                )
+                addRouteLayers(st, colors, density.density)
                 style = st
             }
             m.addOnMapClickListener { latLng ->
@@ -115,6 +117,16 @@ fun RouteMap(
             }
             map = m
         }
+    }
+
+    // The MapLibre logo and attribution go top right, below the overlays, so the sheet never hides them.
+    LaunchedEffect(map, topPx) {
+        val ui = map?.uiSettings ?: return@LaunchedEffect
+        val small = with(density) { SMALL_DP.roundToPx() }
+        ui.setAttributionGravity(Gravity.TOP or Gravity.END)
+        ui.setAttributionMargins(0, topPx, small, 0)
+        ui.setLogoGravity(Gravity.TOP or Gravity.END)
+        ui.setLogoMargins(0, topPx + small / 2, small + with(density) { LOGO_OFFSET_DP.roundToPx() }, 0)
     }
 
     // Route line; the camera fits a newly chosen route.
@@ -129,7 +141,7 @@ fun RouteMap(
         )
         if (route != null && route.size >= 2 && !followCar) {
             val bounds = LatLngBounds.Builder().includes(route.map { LatLng(it.lat, it.lon) }).build()
-            map?.easeCamera(CameraUpdateFactory.newLatLngBounds(bounds, 80), 600)
+            map?.easeCamera(CameraUpdateFactory.newLatLngBounds(bounds, pad.left, pad.top, pad.right, pad.bottom), 600)
         }
     }
 
@@ -142,37 +154,132 @@ fun RouteMap(
         if (route != null) return@LaunchedEffect
         val pts = listOfNotNull(start, destination)
         when {
-            pts.size == 2 && pts[0] != pts[1] ->
-                m.easeCamera(CameraUpdateFactory.newLatLngBounds(LatLngBounds.Builder().includes(pts.map { LatLng(it.lat, it.lon) }).build(), 120), 600)
-            pts.size == 1 -> m.easeCamera(CameraUpdateFactory.newLatLngZoom(LatLng(pts[0].lat, pts[0].lon), 13.0), 600)
+            pts.size == 2 && pts[0] != pts[1] -> {
+                val bounds = LatLngBounds.Builder().includes(pts.map { LatLng(it.lat, it.lon) }).build()
+                m.easeCamera(CameraUpdateFactory.newLatLngBounds(bounds, pad.left, pad.top, pad.right, pad.bottom), 600)
+            }
+            pts.size == 1 -> m.easeCamera(
+                CameraUpdateFactory.newCameraPosition(
+                    CameraPosition.Builder()
+                        .target(LatLng(pts[0].lat, pts[0].lon))
+                        .zoom(13.0)
+                        .padding(0.0, pad.top.toDouble(), 0.0, pad.bottom.toDouble())
+                        .build(),
+                ),
+                600,
+            )
         }
     }
 
-    LaunchedEffect(style, car, followCar) {
-        style?.getSourceAs<GeoJsonSource>(SRC_CAR)?.setGeoJson(pointOrEmpty(car))
+    LaunchedEffect(style, car, carBearing, followCar, topPx, bottomPx) {
+        style?.getSourceAs<GeoJsonSource>(SRC_CAR)?.setGeoJson(
+            car?.let {
+                val f = Feature.fromGeometry(Point.fromLngLat(it.lon, it.lat))
+                f.addNumberProperty(PROP_BEARING, carBearing)
+                FeatureCollection.fromFeature(f)
+            } ?: EMPTY,
+        )
         val m = map
         if (car != null && followCar && m != null) {
             val zoom = maxOf(m.cameraPosition.zoom, 15.0)
-            m.easeCamera(CameraUpdateFactory.newLatLngZoom(LatLng(car.lat, car.lon), zoom), 400)
+            m.easeCamera(
+                CameraUpdateFactory.newCameraPosition(
+                    CameraPosition.Builder()
+                        .target(LatLng(car.lat, car.lon))
+                        .zoom(zoom)
+                        // Keep the car centred in the visible part of the map, between the overlays.
+                        .padding(0.0, topPx.toDouble(), 0.0, bottomPx.toDouble())
+                        .build(),
+                ),
+                400,
+            )
         }
     }
 
     AndroidView(factory = { mapView }, modifier = modifier)
 }
 
+private data class Padding(val left: Int, val top: Int, val right: Int, val bottom: Int)
+
+private val EDGE_DP = 48.dp
+private val SMALL_DP = 8.dp
+private val LOGO_OFFSET_DP = 28.dp
+
 private const val SRC_ROUTE = "route"
 private const val SRC_START = "start"
 private const val SRC_DEST = "dest"
 private const val SRC_CAR = "car"
+private const val IMG_CAR = "car-arrow"
+private const val PROP_BEARING = "bearing"
 private val EMPTY: FeatureCollection = FeatureCollection.fromFeatures(emptyList<Feature>())
+
+private fun addRouteLayers(st: Style, colors: SimColors, density: Float) {
+    st.addSource(GeoJsonSource(SRC_ROUTE))
+    st.addSource(GeoJsonSource(SRC_START))
+    st.addSource(GeoJsonSource(SRC_DEST))
+    st.addSource(GeoJsonSource(SRC_CAR))
+    // A white casing under the route line keeps it readable on any map colour.
+    st.addLayer(
+        LineLayer("route-casing", SRC_ROUTE).withProperties(
+            PropertyFactory.lineColor(android.graphics.Color.WHITE),
+            PropertyFactory.lineWidth(9f),
+            PropertyFactory.lineCap(Property.LINE_CAP_ROUND),
+            PropertyFactory.lineJoin(Property.LINE_JOIN_ROUND),
+        ),
+    )
+    st.addLayer(
+        LineLayer("route-line", SRC_ROUTE).withProperties(
+            PropertyFactory.lineColor(colors.route.toArgb()),
+            PropertyFactory.lineWidth(5f),
+            PropertyFactory.lineCap(Property.LINE_CAP_ROUND),
+            PropertyFactory.lineJoin(Property.LINE_JOIN_ROUND),
+        ),
+    )
+    st.addLayer(endpointLayer("start-dot", SRC_START, colors.start.toArgb()))
+    st.addLayer(endpointLayer("dest-dot", SRC_DEST, colors.destination.toArgb()))
+    st.addImage(IMG_CAR, carArrow(colors.car.toArgb(), colors.onCar.toArgb(), density))
+    st.addLayer(
+        SymbolLayer("car-arrow", SRC_CAR).withProperties(
+            PropertyFactory.iconImage(IMG_CAR),
+            PropertyFactory.iconRotate(Expression.get(PROP_BEARING)),
+            PropertyFactory.iconRotationAlignment(Property.ICON_ROTATION_ALIGNMENT_MAP),
+            PropertyFactory.iconAllowOverlap(true),
+            PropertyFactory.iconIgnorePlacement(true),
+        ),
+    )
+}
 
 private fun pointOrEmpty(p: GeoPoint?): FeatureCollection =
     if (p == null) EMPTY else FeatureCollection.fromFeature(Feature.fromGeometry(Point.fromLngLat(p.lon, p.lat)))
 
-private fun endpointLayer(id: String, source: String, color: String) =
+private fun endpointLayer(id: String, source: String, color: Int) =
     CircleLayer(id, source).withProperties(
         PropertyFactory.circleRadius(7f),
-        PropertyFactory.circleColor(Color.parseColor(color)),
-        PropertyFactory.circleStrokeColor(Color.WHITE),
-        PropertyFactory.circleStrokeWidth(2f),
+        PropertyFactory.circleColor(color),
+        PropertyFactory.circleStrokeColor(android.graphics.Color.WHITE),
+        PropertyFactory.circleStrokeWidth(2.5f),
     )
+
+/** A navigation arrow pointing up (north); the layer rotates it to the car's bearing. */
+private fun carArrow(fill: Int, outline: Int, density: Float): Bitmap {
+    val size = (34 * density).toInt()
+    val s = size.toFloat()
+    val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+    val canvas = Canvas(bmp)
+    val path = Path().apply {
+        moveTo(s * 0.5f, s * 0.08f)
+        lineTo(s * 0.86f, s * 0.9f)
+        lineTo(s * 0.5f, s * 0.7f)
+        lineTo(s * 0.14f, s * 0.9f)
+        close()
+    }
+    val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { strokeJoin = Paint.Join.ROUND }
+    paint.style = Paint.Style.STROKE
+    paint.strokeWidth = 3.5f * density
+    paint.color = outline
+    canvas.drawPath(path, paint)
+    paint.style = Paint.Style.FILL
+    paint.color = fill
+    canvas.drawPath(path, paint)
+    return bmp
+}

@@ -56,6 +56,13 @@ object RouteStore {
             .onFailure { Log.w(TAG, "Could not save route", it) }
     }
 
+    /** Forgets the selected route, also on disk. */
+    fun clear(context: Context) {
+        _selected.value = null
+        loaded = true
+        File(context.filesDir, FILE).delete()
+    }
+
     /** For tests: replace the selection without touching the saved file. */
     fun selectInMemory(route: PlannedRoute?) {
         _selected.value = route

@@ -12,8 +12,11 @@ sealed interface Scenario {
     data class Standstill(val seconds: Double) : Scenario
 }
 
-/** What a running scenario shows in the UI. [remainingSeconds] is null while not yet counting. */
-data class ScenarioStatus(val label: String, val remainingSeconds: Double?)
+/**
+ * What a running scenario shows in the UI. [remainingSeconds] is null while not yet counting;
+ * [totalSeconds] is its full duration, when it has one.
+ */
+data class ScenarioStatus(val label: String, val remainingSeconds: Double?, val totalSeconds: Double? = null)
 
 /** The fix to publish, after noise and scenarios, or [publish] = false for none at all. */
 data class ShapedFix(
@@ -46,10 +49,10 @@ class ScenarioEngine(private val jitter: GpsJitter = GpsJitter()) {
     val status: ScenarioStatus?
         get() = when (val s = active) {
             null -> null
-            is Scenario.SignalGap -> ScenarioStatus("Signal gap", s.seconds - elapsed)
-            is Scenario.AccuracyDegradation -> ScenarioStatus("Poor accuracy (${s.accuracyMeters.toInt()} m)", s.seconds - elapsed)
+            is Scenario.SignalGap -> ScenarioStatus("Signal gap", s.seconds - elapsed, s.seconds)
+            is Scenario.AccuracyDegradation -> ScenarioStatus("Poor accuracy (${s.accuracyMeters.toInt()} m)", s.seconds - elapsed, s.seconds)
             is Scenario.PositionJump -> ScenarioStatus("Position jump", null)
-            is Scenario.Standstill -> ScenarioStatus(if (holding) "Standstill" else "Braking to standstill", if (holding) s.seconds - elapsed else null)
+            is Scenario.Standstill -> ScenarioStatus(if (holding) "Standstill" else "Braking to standstill", if (holding) s.seconds - elapsed else null, s.seconds)
         }
 
     /** Speed cap for the simulator's next step: zero during a standstill. */

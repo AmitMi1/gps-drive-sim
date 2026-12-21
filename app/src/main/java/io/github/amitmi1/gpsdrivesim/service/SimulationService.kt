@@ -193,7 +193,7 @@ class SimulationService : Service() {
                 val nowMs = SystemClock.elapsedRealtime()
                 if (nowMs - lastNotificationMs >= 1000) {
                     lastNotificationMs = nowMs
-                    notificationManager.notify(NOTIFICATION_ID, buildNotification(fix, paused, engine.status))
+                    notificationManager.notify(NOTIFICATION_ID, buildNotification(fix, paused, engine.status, settings))
                 }
             }
         }
@@ -300,7 +300,12 @@ class SimulationService : Service() {
         notificationManager.createNotificationChannel(channel)
     }
 
-    private fun buildNotification(fix: SimFix?, paused: Boolean = false, scenario: ScenarioStatus? = null): Notification {
+    private fun buildNotification(
+        fix: SimFix?,
+        paused: Boolean = false,
+        scenario: ScenarioStatus? = null,
+        settings: DriveSettings = SimControls.settings.value,
+    ): Notification {
         val open = PendingIntent.getActivity(
             this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE,
         )
@@ -312,18 +317,19 @@ class SimulationService : Service() {
             Intent(this, SimulationService::class.java).setAction(if (paused) ACTION_RESUME else ACTION_PAUSE),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
-        val text = fix?.let {
-            (if (paused) "Paused · " else "") + (scenario?.let { s -> s.label + " · " } ?: "") + String.format(
-                Locale.US, "%.0f km/h · %.2f km done · %.2f km left",
-                it.speedMps * 3.6, it.distanceDoneMeters / 1000, it.distanceLeftMeters / 1000,
-            )
-        } ?: "Starting…"
+        val content = NotificationText.of(fix, paused, scenario, settings)
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_drive)
-            .setContentTitle(getString(R.string.notification_title))
-            .setContentText(text)
+            .setContentTitle(content.title)
+            .setContentText(content.text)
+            .setSubText(getString(R.string.notification_subtext))
             .setContentIntent(open)
-            .addAction(0, getString(if (paused) R.string.action_resume else R.string.action_pause), pauseOrResume)
+            .apply {
+                // After arrival there is nothing to pause.
+                if (fix?.arrived != true) {
+                    addAction(0, getString(if (paused) R.string.action_resume else R.string.action_pause), pauseOrResume)
+                }
+            }
             .addAction(0, getString(R.string.action_stop), stop)
             .setOngoing(true)
             .setOnlyAlertOnce(true)

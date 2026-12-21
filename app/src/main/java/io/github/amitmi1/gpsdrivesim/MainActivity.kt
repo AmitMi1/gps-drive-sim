@@ -7,7 +7,8 @@ import androidx.activity.enableEdgeToEdge
 import io.github.amitmi1.gpsdrivesim.route.AppSettings
 import io.github.amitmi1.gpsdrivesim.route.RouteStore
 import io.github.amitmi1.gpsdrivesim.service.SimControls
-import io.github.amitmi1.gpsdrivesim.ui.StatusScreen
+import io.github.amitmi1.gpsdrivesim.ui.MainScreen
+import io.github.amitmi1.gpsdrivesim.ui.theme.GpsDriveSimTheme
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -15,6 +16,6 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         RouteStore.init(applicationContext)
         SimControls.init(AppSettings(applicationContext))
-        setContent { StatusScreen() }
+        setContent { GpsDriveSimTheme { MainScreen() } }
     }
 }
