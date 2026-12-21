@@ -1,6 +1,8 @@
 package io.github.amitmi1.gpsdrivesim.service
 
+import io.github.amitmi1.gpsdrivesim.core.ScenarioStatus
 import io.github.amitmi1.gpsdrivesim.core.SimFix
+import io.github.amitmi1.gpsdrivesim.core.ZoneStatus
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -39,6 +41,13 @@ data class SimState(
     /** Speed limit from bends ahead in km/h, when curve slowing is on and a bend is near. */
     val curveLimitKmh: Double? = null,
     val timeMultiplier: Int = 1,
+    /** The active test scenario, if any. */
+    val scenario: ScenarioStatus? = null,
+    /** Average-speed zone progress, when a zone is set. */
+    val zone: ZoneStatus? = null,
+    val noiseMeters: Float = 0f,
+    /** Whether the last tick published a fix (false during a signal gap). */
+    val lastFixPublished: Boolean = true,
 )
 
 /**

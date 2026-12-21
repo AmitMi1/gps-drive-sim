@@ -3,6 +3,7 @@ package io.github.amitmi1.gpsdrivesim.route
 import android.content.Context
 import io.github.amitmi1.gpsdrivesim.core.NominatimGeocoder
 import io.github.amitmi1.gpsdrivesim.core.OsrmRouter
+import io.github.amitmi1.gpsdrivesim.core.SpeedZone
 import io.github.amitmi1.gpsdrivesim.service.DriveSettings
 
 /** Small persisted settings: the routing server and the last typed start and destination. */
@@ -30,6 +31,7 @@ class AppSettings(context: Context) {
         updateHz = prefs.getInt(KEY_HZ, 1),
         accuracyMeters = prefs.getFloat(KEY_ACCURACY, 5f),
         slowInCurves = prefs.getBoolean(KEY_CURVES, true),
+        noiseMeters = prefs.getFloat(KEY_NOISE, 0f),
     )
 
     fun saveDriveSettings(s: DriveSettings) {
@@ -38,7 +40,33 @@ class AppSettings(context: Context) {
             .putInt(KEY_HZ, s.updateHz)
             .putFloat(KEY_ACCURACY, s.accuracyMeters)
             .putBoolean(KEY_CURVES, s.slowInCurves)
+            .putFloat(KEY_NOISE, s.noiseMeters)
             .apply()
+    }
+
+    fun loadZone(): SpeedZone? {
+        if (!prefs.contains(KEY_ZONE_START)) return null
+        return try {
+            SpeedZone(
+                prefs.getFloat(KEY_ZONE_START, 0f).toDouble(),
+                prefs.getFloat(KEY_ZONE_END, 0f).toDouble(),
+                prefs.getFloat(KEY_ZONE_LIMIT, 0f).toDouble(),
+            )
+        } catch (e: IllegalArgumentException) {
+            null
+        }
+    }
+
+    fun saveZone(zone: SpeedZone?) {
+        val e = prefs.edit()
+        if (zone == null) {
+            e.remove(KEY_ZONE_START).remove(KEY_ZONE_END).remove(KEY_ZONE_LIMIT)
+        } else {
+            e.putFloat(KEY_ZONE_START, zone.startMeters.toFloat())
+                .putFloat(KEY_ZONE_END, zone.endMeters.toFloat())
+                .putFloat(KEY_ZONE_LIMIT, zone.limitKmh.toFloat())
+        }
+        e.apply()
     }
 
     private companion object {
@@ -47,6 +75,10 @@ class AppSettings(context: Context) {
         const val KEY_HZ = "update_hz"
         const val KEY_ACCURACY = "accuracy_m"
         const val KEY_CURVES = "slow_in_curves"
+        const val KEY_NOISE = "noise_m"
+        const val KEY_ZONE_START = "zone_start_m"
+        const val KEY_ZONE_END = "zone_end_m"
+        const val KEY_ZONE_LIMIT = "zone_limit_kmh"
         const val KEY_OSRM = "osrm_base_url"
         const val KEY_START = "last_start"
         const val KEY_DEST = "last_destination"

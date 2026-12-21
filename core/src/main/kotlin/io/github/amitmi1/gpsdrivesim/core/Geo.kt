@@ -58,6 +58,24 @@ object Geo {
         return GeoPoint(Math.toDegrees(lat), Math.toDegrees(lon), altitude)
     }
 
+    /** Point reached from [from] by going [meters] along the great circle with initial [bearingDeg]. */
+    fun destination(from: GeoPoint, bearingDeg: Double, meters: Double): GeoPoint {
+        val delta = meters / EARTH_RADIUS_M
+        val theta = Math.toRadians(bearingDeg)
+        val lat1 = Math.toRadians(from.lat)
+        val lon1 = Math.toRadians(from.lon)
+        val lat2 = asin((sin(lat1) * cos(delta) + cos(lat1) * sin(delta) * cos(theta)).coerceIn(-1.0, 1.0))
+        val lon2 = lon1 + atan2(sin(theta) * sin(delta) * cos(lat1), cos(delta) - sin(lat1) * sin(lat2))
+        return GeoPoint(Math.toDegrees(lat2), (Math.toDegrees(lon2) + 540.0) % 360.0 - 180.0, from.altitude)
+    }
+
+    /** [from] moved by [eastMeters] and [northMeters]. Meant for offsets of up to a few hundred metres. */
+    fun offset(from: GeoPoint, eastMeters: Double, northMeters: Double): GeoPoint {
+        val dLat = northMeters / EARTH_RADIUS_M
+        val dLon = eastMeters / (EARTH_RADIUS_M * cos(Math.toRadians(from.lat)))
+        return GeoPoint(from.lat + Math.toDegrees(dLat), from.lon + Math.toDegrees(dLon), from.altitude)
+    }
+
     fun normalizeDegrees(deg: Double): Double {
         val d = deg % 360.0
         return if (d < 0) d + 360.0 else d

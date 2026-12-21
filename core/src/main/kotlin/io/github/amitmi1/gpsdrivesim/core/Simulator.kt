@@ -51,6 +51,9 @@ class Simulator(
         if (slowInCurves) curves = CurveSpeedLimits(route, lateralAccel)
     }
 
+    /** Extra speed cap in m/s, used by scenarios such as a standstill. +∞ means none. */
+    var speedCapMps: Double = Double.POSITIVE_INFINITY
+
     var distanceMeters = 0.0
         private set
     var speedMps = 0.0
@@ -101,7 +104,7 @@ class Simulator(
         var left = dtSeconds
         while (left > 1e-9) {
             val dt = minOf(left, subStep)
-            val target = min(targetSpeedKmh / 3.6, curveLimitMps())
+            val target = min(min(targetSpeedKmh / 3.6, curveLimitMps()), speedCapMps)
             val step = profile.step(speedMps, target, route.lengthMeters - distanceMeters, dt)
             speedMps = step.speed
             distanceMeters = (distanceMeters + step.distance).coerceAtMost(route.lengthMeters)

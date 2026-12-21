@@ -1,6 +1,11 @@
 package io.github.amitmi1.gpsdrivesim.core
 
 import kotlin.math.ceil
+import kotlin.math.cos
+import kotlin.math.sqrt
+
+/** Where a point lies relative to a route: distance along it, and distance off it, in metres. */
+data class RouteProjection(val alongMeters: Double, val offMeters: Double)
 
 /** Position on a route: where the point is and which way the route heads there. */
 data class RoutePosition(val point: GeoPoint, val bearingDeg: Double)
@@ -45,6 +50,46 @@ class Route(points: List<GeoPoint>) {
         // at the very end of a segment use the segment's own bearing.
         val bearing = if (fraction < 0.999999) Geo.bearing(point, b) else Geo.bearing(a, b)
         return RoutePosition(point, bearing)
+    }
+
+    /**
+     * Distance along the route of the route point closest to [p], and how far [p] is from it.
+     * Uses a local flat projection per segment, which is accurate for the short segments of a route.
+     */
+    fun project(p: GeoPoint): RouteProjection {
+        var bestAlong = 0.0
+        var bestOff = Double.POSITIVE_INFINITY
+        val mPerDegLat = Math.toRadians(1.0) * Geo.EARTH_RADIUS_M
+        for (i in 0 until points.size - 1) {
+            val a = points[i]
+            val b = points[i + 1]
+            val mPerDegLon = mPerDegLat * cos(Math.toRadians((a.lat + b.lat) / 2))
+            val bx = (b.lon - a.lon) * mPerDegLon
+            val by = (b.lat - a.lat) * mPerDegLat
+            val px = (p.lon - a.lon) * mPerDegLon
+            val py = (p.lat - a.lat) * mPerDegLat
+            val len2 = bx * bx + by * by
+            val t = if (len2 == 0.0) 0.0 else ((px * bx + py * by) / len2).coerceIn(0.0, 1.0)
+            val dx = px - t * bx
+            val dy = py - t * by
+            val off = sqrt(dx * dx + dy * dy)
+            if (off < bestOff) {
+                bestOff = off
+                bestAlong = cumulative[i] + t * (cumulative[i + 1] - cumulative[i])
+            }
+        }
+        return RouteProjection(bestAlong.coerceIn(0.0, lengthMeters), bestOff)
+    }
+
+    /** The part of the route between two distances, as a polyline including both ends. */
+    fun slice(fromMeters: Double, toMeters: Double): List<GeoPoint> {
+        val from = fromMeters.coerceIn(0.0, lengthMeters)
+        val to = toMeters.coerceIn(from, lengthMeters)
+        val out = ArrayList<GeoPoint>()
+        out += positionAt(from).point
+        for (i in points.indices) if (cumulative[i] > from && cumulative[i] < to) out += points[i]
+        out += positionAt(to).point
+        return out
     }
 
     /** Index of the segment containing [d]: the last i with cumulative[i] <= d, at most size - 2. */

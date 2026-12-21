@@ -17,7 +17,13 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import io.github.amitmi1.gpsdrivesim.MainActivity
 import io.github.amitmi1.gpsdrivesim.R
+import io.github.amitmi1.gpsdrivesim.core.ScenarioEngine
+import io.github.amitmi1.gpsdrivesim.core.ScenarioStatus
+import io.github.amitmi1.gpsdrivesim.core.ShapedFix
 import io.github.amitmi1.gpsdrivesim.core.SimFix
+import io.github.amitmi1.gpsdrivesim.core.SpeedZone
+import io.github.amitmi1.gpsdrivesim.core.ZoneStatus
+import io.github.amitmi1.gpsdrivesim.core.ZoneTracker
 import io.github.amitmi1.gpsdrivesim.core.Simulator
 import io.github.amitmi1.gpsdrivesim.route.AppSettings
 import io.github.amitmi1.gpsdrivesim.route.RouteStore
@@ -37,7 +43,8 @@ import java.util.concurrent.TimeUnit
  * and while other apps are in front.
  *
  * Drives the route selected in [RouteStore], following the live [SimControls] (speed, pause,
- * restart, update rate, accuracy, curve slowing, time multiplier).
+ * restart, update rate, accuracy, curve slowing, time multiplier), applying GPS noise, test
+ * scenarios, and tracking the average-speed zone.
  */
 class SimulationService : Service() {
 
@@ -116,6 +123,11 @@ class SimulationService : Service() {
         SimControls.resetPlayback()
         var simulator = Simulator(planned.route, initial.targetSpeedKmh, slowInCurves = initial.slowInCurves)
         var restartSeen = SimControls.restartRequests.value
+        // Requests made before this drive started do not apply to it.
+        var scenarioSeen = SimControls.scenarioRequests.value.id
+        val engine = ScenarioEngine()
+        var zone: SpeedZone? = SimControls.zone.value
+        var zoneTracker = zone?.let { ZoneTracker(it) }
         SimRepository.update {
             SimState(
                 phase = SimPhase.Running,
@@ -136,7 +148,9 @@ class SimulationService : Service() {
             var tick = 0L
             var eta: Double? = null
             var lastNotificationMs = 0L
-            if (!emit(simulator.currentFix(), initial, paused = false, eta = null, curveLimitKmh = null)) return@launch
+            val first = simulator.currentFix()
+            if (!emit(first, engine.shape(first, 0.0, initial.accuracyMeters, initial.noiseMeters.toDouble()), initial,
+                    paused = false, eta = null, curveLimitKmh = null, scenario = null, zone = zoneTracker?.update(0.0, 0.0))) return@launch
             while (isActive) {
                 val settings = SimControls.settings.value
                 // Schedule against an absolute timeline so ticks do not drift; the simulator
@@ -154,6 +168,19 @@ class SimulationService : Service() {
                     SimControls.setPaused(false)
                     wasPaused = false
                     tick = 0
+                    engine.cancel()
+                    zoneTracker = zone?.let { ZoneTracker(it) }
+                }
+                SimControls.scenarioRequests.value.let { req ->
+                    if (req.id != scenarioSeen) {
+                        scenarioSeen = req.id
+                        if (req.scenario == null) engine.cancel() else engine.trigger(req.scenario)
+                    }
+                }
+                if (SimControls.zone.value != zone) {
+                    // A zone set mid-drive counts only if the car has not reached its start yet.
+                    zone = SimControls.zone.value
+                    zoneTracker = zone?.let { ZoneTracker(it, simulator.distanceMeters) }
                 }
                 simulator.targetSpeedKmh = settings.targetSpeedKmh
                 simulator.slowInCurves = settings.slowInCurves
@@ -161,7 +188,11 @@ class SimulationService : Service() {
                 val paused = SimControls.paused.value
                 if (paused && !wasPaused) simulator.stopInstantly()
                 wasPaused = paused
-                val fix = if (paused) simulator.currentFix() else simulator.advance(realDt * settings.timeMultiplier)
+                simulator.speedCapMps = engine.speedCapMps()
+                val simDt = if (paused) 0.0 else realDt * settings.timeMultiplier
+                val fix = if (paused) simulator.currentFix() else simulator.advance(simDt)
+                val shaped = engine.shape(fix, simDt, settings.accuracyMeters, settings.noiseMeters.toDouble())
+                val zoneStatus = zoneTracker?.update(fix.distanceDoneMeters, fix.elapsedSeconds)
 
                 // The look-ahead estimate simulates the rest of the route, so refresh it every ~5 s only.
                 if (tick % (5L * settings.updateHz) == 0L) {
@@ -169,23 +200,38 @@ class SimulationService : Service() {
                 }
                 tick++
                 val curve = simulator.curveLimitMps().takeIf { it.isFinite() && it < settings.targetSpeedKmh / 3.6 }
-                if (!emit(fix, settings, paused, if (fix.arrived) 0.0 else eta, curve?.times(3.6))) break
+                if (!emit(fix, shaped, settings, paused, if (fix.arrived) 0.0 else eta, curve?.times(3.6), engine.status, zoneStatus)) break
 
                 val nowMs = SystemClock.elapsedRealtime()
                 if (nowMs - lastNotificationMs >= 1000) {
                     lastNotificationMs = nowMs
-                    notificationManager.notify(NOTIFICATION_ID, buildNotification(fix, paused))
+                    notificationManager.notify(NOTIFICATION_ID, buildNotification(fix, paused, engine.status))
                 }
             }
         }
     }
 
-    /** Publishes one fix. Returns false when publishing is no longer possible and the run was stopped. */
-    private fun emit(fix: SimFix, settings: DriveSettings, paused: Boolean, eta: Double?, curveLimitKmh: Double?): Boolean {
-        val accuracy = settings.accuracyMeters
+    /**
+     * Publishes [shaped] (the exact [fix] after noise and scenarios), unless a signal gap holds it
+     * back. Returns false when publishing is no longer possible and the run was stopped.
+     */
+    private fun emit(
+        fix: SimFix,
+        shaped: ShapedFix,
+        settings: DriveSettings,
+        paused: Boolean,
+        eta: Double?,
+        curveLimitKmh: Double?,
+        scenario: ScenarioStatus?,
+        zone: ZoneStatus?,
+    ): Boolean {
+        val accuracy = shaped.accuracyMeters
         try {
-            publisher.publish(fix, accuracy)
-            fused.publish(fix, accuracy)
+            if (shaped.publish) {
+                val out = fix.copy(lat = shaped.lat, lon = shaped.lon)
+                publisher.publish(out, accuracy)
+                fused.publish(out, accuracy)
+            }
         } catch (e: SecurityException) {
             // The user picked another mock location app while we were running.
             fail(SimError.NotMockLocationApp, e)
@@ -198,7 +244,11 @@ class SimulationService : Service() {
             it.copy(
                 phase = if (fix.arrived) SimPhase.Arrived else SimPhase.Running,
                 fix = fix,
-                fixesPublished = it.fixesPublished + 1,
+                fixesPublished = it.fixesPublished + if (shaped.publish) 1 else 0,
+                lastFixPublished = shaped.publish,
+                scenario = scenario,
+                zone = zone,
+                noiseMeters = settings.noiseMeters,
                 targetSpeedKmh = settings.targetSpeedKmh,
                 updateHz = settings.updateHz,
                 accuracyMeters = accuracy,
@@ -264,7 +314,7 @@ class SimulationService : Service() {
         notificationManager.createNotificationChannel(channel)
     }
 
-    private fun buildNotification(fix: SimFix?, paused: Boolean = false): Notification {
+    private fun buildNotification(fix: SimFix?, paused: Boolean = false, scenario: ScenarioStatus? = null): Notification {
         val open = PendingIntent.getActivity(
             this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE,
         )
@@ -277,7 +327,7 @@ class SimulationService : Service() {
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
         val text = fix?.let {
-            (if (paused) "Paused · " else "") + String.format(
+            (if (paused) "Paused · " else "") + (scenario?.let { s -> s.label + " · " } ?: "") + String.format(
                 Locale.US, "%.0f km/h · %.2f km done · %.2f km left",
                 it.speedMps * 3.6, it.distanceDoneMeters / 1000, it.distanceLeftMeters / 1000,
             )

@@ -1,0 +1,103 @@
+package io.github.amitmi1.gpsdrivesim.core
+
+/** Test scenarios that can be triggered during a drive. Durations are in simulated seconds. */
+sealed interface Scenario {
+    /** No fixes at all for [seconds]; the car keeps driving meanwhile. */
+    data class SignalGap(val seconds: Double) : Scenario
+    /** Reported accuracy is [accuracyMeters] for [seconds], with a matching position error. */
+    data class AccuracyDegradation(val seconds: Double, val accuracyMeters: Float) : Scenario
+    /** One single fix [meters] to the right of the road, with normal reported accuracy. */
+    data class PositionJump(val meters: Double) : Scenario
+    /** The car brakes normally to a stop, stands for [seconds], then drives on. */
+    data class Standstill(val seconds: Double) : Scenario
+}
+
+/** What a running scenario shows in the UI. [remainingSeconds] is null while not yet counting. */
+data class ScenarioStatus(val label: String, val remainingSeconds: Double?)
+
+/** The fix to publish, after noise and scenarios, or [publish] = false for none at all. */
+data class ShapedFix(
+    val publish: Boolean,
+    val lat: Double,
+    val lon: Double,
+    val accuracyMeters: Float,
+)
+
+/**
+ * Applies GPS noise and the active [Scenario] to the simulator's exact fixes.
+ * Call [speedCapMps] before advancing the simulator, then [shape] with the new fix.
+ */
+class ScenarioEngine(private val jitter: GpsJitter = GpsJitter()) {
+    private var active: Scenario? = null
+    private var elapsed = 0.0
+    /** Standstill: counting has started (the car has stopped). */
+    private var holding = false
+
+    fun trigger(scenario: Scenario) {
+        active = scenario
+        elapsed = 0.0
+        holding = false
+    }
+
+    fun cancel() {
+        active = null
+    }
+
+    val status: ScenarioStatus?
+        get() = when (val s = active) {
+            null -> null
+            is Scenario.SignalGap -> ScenarioStatus("Signal gap", s.seconds - elapsed)
+            is Scenario.AccuracyDegradation -> ScenarioStatus("Accuracy ${s.accuracyMeters.toInt()} m", s.seconds - elapsed)
+            is Scenario.PositionJump -> ScenarioStatus("Position jump", null)
+            is Scenario.Standstill -> ScenarioStatus(if (holding) "Standstill" else "Braking to standstill", if (holding) s.seconds - elapsed else null)
+        }
+
+    /** Speed cap for the simulator's next step: zero during a standstill. */
+    fun speedCapMps(): Double = if (active is Scenario.Standstill) 0.0 else Double.POSITIVE_INFINITY
+
+    /**
+     * Shapes [fix], which the simulator produced after [simDtSeconds] of simulated time.
+     * [noiseMeters] is the everyday GPS error (0 = off).
+     */
+    fun shape(fix: SimFix, simDtSeconds: Double, accuracyMeters: Float, noiseMeters: Double): ShapedFix {
+        var accuracy = accuracyMeters
+        var sigma = noiseMeters
+        var publish = true
+        var jumpMeters = 0.0
+
+        when (val s = active) {
+            null -> Unit
+            is Scenario.SignalGap -> {
+                elapsed += simDtSeconds
+                if (elapsed < s.seconds) publish = false else active = null
+            }
+            is Scenario.AccuracyDegradation -> {
+                elapsed += simDtSeconds
+                if (elapsed <= s.seconds) {
+                    accuracy = s.accuracyMeters
+                    // Roughly half the reported 68% radius per axis.
+                    sigma = maxOf(sigma, s.accuracyMeters / 2.0)
+                } else {
+                    active = null
+                }
+            }
+            is Scenario.PositionJump -> {
+                jumpMeters = s.meters
+                active = null
+            }
+            is Scenario.Standstill -> {
+                if (!holding && fix.speedMps < 0.05) holding = true
+                if (holding) {
+                    elapsed += simDtSeconds
+                    if (elapsed >= s.seconds) active = null
+                }
+                if (fix.arrived) active = null
+            }
+        }
+
+        val (east, north) = jitter.step(simDtSeconds, sigma)
+        var point = Geo.offset(GeoPoint(fix.lat, fix.lon), east, north)
+        if (jumpMeters != 0.0) point = Geo.destination(point, fix.bearingDeg + 90.0, jumpMeters)
+        return ShapedFix(publish, point.lat, point.lon, accuracy)
+    }
+}

@@ -27,6 +27,9 @@ import io.github.amitmi1.gpsdrivesim.core.GpxParser
 import io.github.amitmi1.gpsdrivesim.core.OsrmRouter
 import io.github.amitmi1.gpsdrivesim.core.RoutingError
 import io.github.amitmi1.gpsdrivesim.core.Route
+import io.github.amitmi1.gpsdrivesim.core.Scenario
+import io.github.amitmi1.gpsdrivesim.core.SpeedZone
+import io.github.amitmi1.gpsdrivesim.core.ZonePhase
 import io.github.amitmi1.gpsdrivesim.core.RoutingResult
 import io.github.amitmi1.gpsdrivesim.route.AppSettings
 import io.github.amitmi1.gpsdrivesim.route.PlannedRoute
@@ -80,6 +83,7 @@ class MockLocationInstrumentedTest {
         SimControls.init(AppSettings(context))
         SimControls.update { DriveSettings() }
         SimControls.resetPlayback()
+        SimControls.setZone(null)
         RouteStore.selectInMemory((RoutePlanner.straightLine(DemoRoute.START, DemoRoute.END) as io.github.amitmi1.gpsdrivesim.route.PlanResult.Ok).route)
     }
 
@@ -90,6 +94,7 @@ class MockLocationInstrumentedTest {
         scenario?.close()
         SimControls.update { DriveSettings() }
         SimControls.resetPlayback()
+        SimControls.setZone(null)
     }
 
     @Test
@@ -334,6 +339,109 @@ class MockLocationInstrumentedTest {
         assertTrue("no samples near the bend", nearBend.isNotEmpty())
         assertTrue("did not slow for the bend: ${nearBend.map { it.speedMps }}", nearBend.minOf { it.speedMps } < 15.0)
         assertTrue("curve limit never shown", states.any { it.curveLimitKmh != null })
+    }
+
+    // ---- Step 5: noise, scenarios, average-speed zone ----
+
+    private fun offRoute(l: Location): Double =
+        RouteStore.selected.value!!.route.project(GeoPoint(l.latitude, l.longitude)).offMeters
+
+    @Test
+    fun noiseMovesFixesSlightlyOffTheRoute() {
+        SimControls.update { it.copy(noiseMeters = 5f) }
+        setMockLocationApp(allowed = true)
+        startDrive()
+        val fixes = collectPlatformFixes(LocationManager.GPS_PROVIDER, durationMs = 8_000)
+        assertTrue("too few fixes: ${fixes.size}", fixes.size >= 5)
+        val offs = fixes.map(::offRoute)
+        assertTrue("noise not applied: $offs", offs.max() > 1.0)
+        assertTrue("noise too large: $offs", offs.max() < 30.0)
+        assertTrue(fixes.all(::isMock))
+    }
+
+    @Test
+    fun signalGapStopsFixesThenTheyResume() {
+        setMockLocationApp(allowed = true)
+        startDrive()
+        SystemClock.sleep(2_000)
+        SimControls.trigger(Scenario.SignalGap(5.0))
+        val fixes = collectPlatformFixes(LocationManager.GPS_PROVIDER, durationMs = 10_000)
+        val gaps = (1 until fixes.size).map { (fixes[it].elapsedRealtimeNanos - fixes[it - 1].elapsedRealtimeNanos) / 1e9 }
+        assertTrue("no gap of about 5 s: $gaps", gaps.any { it in 4.5..7.0 })
+        assertTrue("fixes did not resume", fixes.size >= 3)
+        // The car kept driving during the gap: the fix after it is far ahead of the one before.
+        val i = gaps.indexOfFirst { it >= 4.5 }
+        val jump = Geo.distance(GeoPoint(fixes[i].latitude, fixes[i].longitude), GeoPoint(fixes[i + 1].latitude, fixes[i + 1].longitude))
+        assertTrue("car did not move during the gap: $jump m", jump > 30)
+    }
+
+    @Test
+    fun accuracyDegradationRaisesReportedAccuracyThenRecovers() {
+        setMockLocationApp(allowed = true)
+        startDrive()
+        SimControls.trigger(Scenario.AccuracyDegradation(4.0, 40f))
+        val fixes = collectPlatformFixes(LocationManager.GPS_PROVIDER, durationMs = 9_000)
+        val acc = fixes.map { it.accuracy }
+        assertTrue("never degraded: $acc", acc.count { abs(it - 40f) < 0.01f } >= 2)
+        assertEquals("did not recover: $acc", 5f, acc.last(), 0.01f)
+    }
+
+    @SuppressLint("MissingPermission")
+    @Test
+    fun positionJumpMovesExactlyOneFix() {
+        setMockLocationApp(allowed = true)
+        startDrive()
+        SystemClock.sleep(2_000)
+        val fixes = Collections.synchronizedList(mutableListOf<Location>())
+        val listener = LocationListener { fixes.add(it) }
+        locationManager.requestLocationUpdates(LocationManager.GPS_PROVIDER, 0L, 0f, listener, Looper.getMainLooper())
+        SystemClock.sleep(1_500)
+        SimControls.trigger(Scenario.PositionJump(100.0))
+        SystemClock.sleep(4_000)
+        locationManager.removeUpdates(listener)
+        val offs = fixes.toList().map(::offRoute)
+        assertEquals("expected one jumped fix: $offs", 1, offs.count { it > 80 })
+        assertEquals("other fixes must stay on the road: $offs", offs.size - 1, offs.count { it < 1.0 })
+    }
+
+    @Test
+    fun standstillStopsTheCarThenItDrivesOn() {
+        setMockLocationApp(allowed = true)
+        startDrive()
+        SystemClock.sleep(8_000)
+        SimControls.trigger(Scenario.Standstill(4.0))
+        val samples = mutableListOf<Pair<Double, Double>>() // elapsed, speed
+        val end = SystemClock.elapsedRealtime() + 18_000
+        while (SystemClock.elapsedRealtime() < end) {
+            SimRepository.state.value.fix?.let { samples += it.elapsedSeconds to it.speedMps }
+            SystemClock.sleep(200)
+        }
+        val stopped = samples.filter { it.second < 0.01 }
+        assertTrue("never stopped", stopped.isNotEmpty())
+        val stoodFor = stopped.last().first - stopped.first().first
+        assertTrue("stood for $stoodFor s", stoodFor in 3.0..5.5)
+        assertTrue("did not drive on", samples.last().second > 2.0)
+        for (i in 1 until samples.size) {
+            val dt = samples[i].first - samples[i - 1].first
+            if (dt > 0) assertTrue("braked too hard", (samples[i - 1].second - samples[i].second) / dt <= 2.5)
+        }
+    }
+
+    @Test
+    fun averageSpeedZoneIsMeasuredInFastForward() {
+        SimControls.setZone(SpeedZone(200.0, 1200.0, 40.0))
+        SimControls.update { it.copy(targetSpeedKmh = 60.0, timeMultiplier = 10, updateHz = 5) }
+        setMockLocationApp(allowed = true)
+        startDrive()
+        assertTrue(
+            "zone not finished, state=${SimRepository.state.value.zone}",
+            waitUntil(20_000) { SimRepository.state.value.zone?.phase == ZonePhase.Done },
+        )
+        val zone = SimRepository.state.value.zone!!
+        // Already at 60 km/h when entering (it takes ~70 m to get there), so the average is 60.
+        assertEquals(60.0, zone.averageKmh!!, 1.0)
+        assertEquals(60.0, zone.secondsInZone, 1.5)
+        assertTrue(zone.overLimit)
     }
 
     private fun startDrive() {
