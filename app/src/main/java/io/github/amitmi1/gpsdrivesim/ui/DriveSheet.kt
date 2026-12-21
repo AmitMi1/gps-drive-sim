@@ -387,17 +387,22 @@ private fun ScenarioRow(
     build: () -> Scenario?,
     onTrigger: (Scenario) -> Unit,
 ) {
-    Column {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Column(Modifier.weight(1f)) {
-                TitleWithInfo(name, info, bold = false, style = MaterialTheme.typography.titleSmall)
-                Text(summary, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            fields()
+    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            TitleWithInfo(name, info, bold = false, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
             val scenario = build()
             FilledTonalButton(enabled = enabled && scenario != null, onClick = { scenario?.let(onTrigger) }) {
                 Text(if (isActive) "Active" else "Trigger")
             }
+        }
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(
+                summary,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.weight(1f),
+            )
+            fields()
         }
     }
 }
@@ -413,7 +418,7 @@ private fun NumField(value: String, unit: String, onChange: (String) -> Unit) {
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
         textStyle = MaterialTheme.typography.bodyMedium.merge(Readout.body).copy(textAlign = TextAlign.End),
         shape = RoundedCornerShape(12.dp),
-        modifier = Modifier.width(76.dp),
+        modifier = Modifier.width(96.dp),
     )
 }
 
