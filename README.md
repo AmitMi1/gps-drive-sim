@@ -12,7 +12,7 @@ nothing to hide that.
 | Step | Scope | State |
 |---|---|---|
 | 1 | Plan and risks | done |
-| 2 | Foreground service and mock provider, hard-coded straight route, location read-back test | code written, **not yet run on a device** |
+| 2 | Foreground service and mock provider, hard-coded straight route, location read-back test | done: all tests pass on an Android 15 emulator with Google Play; not yet tried on a physical phone or with the screen off |
 | 3 | OSRM routing, GPX import | not started |
 | 4 | Map UI and speed controls | not started |
 | 5 | Test scenarios and average-speed zones | not started |
