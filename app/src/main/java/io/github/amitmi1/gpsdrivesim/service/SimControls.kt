@@ -1,7 +1,6 @@
 package io.github.amitmi1.gpsdrivesim.service
 
 import io.github.amitmi1.gpsdrivesim.core.Scenario
-import io.github.amitmi1.gpsdrivesim.core.SpeedZone
 import io.github.amitmi1.gpsdrivesim.route.AppSettings
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -46,10 +45,6 @@ object SimControls {
     private val _scenarioRequests = MutableStateFlow(ScenarioRequest(0, null))
     val scenarioRequests: StateFlow<ScenarioRequest> = _scenarioRequests.asStateFlow()
 
-    /** The average-speed zone on the selected route, if any. Saved. */
-    private val _zone = MutableStateFlow<SpeedZone?>(null)
-    val zone: StateFlow<SpeedZone?> = _zone.asStateFlow()
-
     private var store: AppSettings? = null
 
     /** Loads saved settings once per process. */
@@ -58,7 +53,6 @@ object SimControls {
         if (store != null) return
         store = appSettings
         _settings.value = appSettings.loadDriveSettings()
-        _zone.value = appSettings.loadZone()
     }
 
     /** Starts [scenario] on the running drive, replacing one that is still active. */
@@ -68,11 +62,6 @@ object SimControls {
 
     fun cancelScenario() {
         _scenarioRequests.update { ScenarioRequest(it.id + 1, null) }
-    }
-
-    fun setZone(zone: SpeedZone?) {
-        _zone.value = zone
-        store?.saveZone(zone)
     }
 
     fun update(transform: (DriveSettings) -> DriveSettings) {

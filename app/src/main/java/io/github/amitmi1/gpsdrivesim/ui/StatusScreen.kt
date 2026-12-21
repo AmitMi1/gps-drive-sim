@@ -89,12 +89,6 @@ fun StatusScreen() {
     val input = rememberRouteInputState()
     var followCar by rememberSaveable { mutableStateOf(true) }
     val car = state.fix?.takeIf { running }?.let { GeoPoint(it.lat, it.lon) }
-    val zone by SimControls.zone.collectAsStateWithLifecycle()
-    val zoneLine = remember(selectedRoute, zone) {
-        val r = selectedRoute?.route
-        val z = zone
-        if (r != null && z != null && z.startMeters < r.lengthMeters) r.slice(z.startMeters, z.endMeters) else null
-    }
 
     // The app is English-only: keep it left-to-right even on RTL phones (Hebrew, Arabic), so that
     // values like "50 km/h" and "10×" are not mirrored.
@@ -110,13 +104,9 @@ fun StatusScreen() {
                     start = input.start,
                     destination = input.destination,
                     car = car,
-                    zone = zoneLine,
                     followCar = followCar && car != null,
-                    onTap = { p ->
-                        // Start and destination are fixed while driving; the zone can still be set.
-                        val zoneTap = input.tapTarget == TapTarget.ZoneStart || input.tapTarget == TapTarget.ZoneEnd
-                        if (!running || zoneTap) input.setFromMap(p) { selectedRoute?.route?.project(it)?.alongMeters }
-                    },
+                    // Start and destination are fixed while driving.
+                    onTap = { p -> if (!running) input.setFromMap(p) },
                 )
                 FilterChip(
                     selected = followCar,
@@ -188,8 +178,6 @@ fun StatusScreen() {
                 DriveControlsCard()
 
                 TestScenariosCard(running = state.phase == SimPhase.Running, active = state.scenario?.takeIf { running })
-
-                ZoneCard(route = selectedRoute, input = input, status = state.zone, running = running)
 
                 InfoCard("Simulation") {
                     Line("State", if (state.paused && state.phase == SimPhase.Running) "Paused" else state.phase.name)

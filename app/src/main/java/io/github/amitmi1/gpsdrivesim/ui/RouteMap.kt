@@ -48,8 +48,6 @@ fun RouteMap(
     start: GeoPoint?,
     destination: GeoPoint?,
     car: GeoPoint?,
-    /** The average-speed zone's stretch of the route, drawn over it. */
-    zone: List<GeoPoint>?,
     followCar: Boolean,
     onTap: (GeoPoint) -> Unit,
 ) {
@@ -90,22 +88,12 @@ fun RouteMap(
                 st.addSource(GeoJsonSource(SRC_START))
                 st.addSource(GeoJsonSource(SRC_DEST))
                 st.addSource(GeoJsonSource(SRC_CAR))
-                st.addSource(GeoJsonSource(SRC_ZONE))
                 st.addLayer(
                     LineLayer("route-line", SRC_ROUTE).withProperties(
                         PropertyFactory.lineColor(Color.parseColor("#1E6FD9")),
                         PropertyFactory.lineWidth(5f),
                         PropertyFactory.lineOpacity(0.85f),
                         PropertyFactory.lineCap(Property.LINE_CAP_ROUND),
-                        PropertyFactory.lineJoin(Property.LINE_JOIN_ROUND),
-                    ),
-                )
-                st.addLayer(
-                    LineLayer("zone-line", SRC_ZONE).withProperties(
-                        PropertyFactory.lineColor(Color.parseColor("#F57C00")),
-                        PropertyFactory.lineWidth(9f),
-                        PropertyFactory.lineOpacity(0.8f),
-                        PropertyFactory.lineCap(Property.LINE_CAP_BUTT),
                         PropertyFactory.lineJoin(Property.LINE_JOIN_ROUND),
                     ),
                 )
@@ -145,16 +133,6 @@ fun RouteMap(
         }
     }
 
-    LaunchedEffect(style, zone) {
-        style?.getSourceAs<GeoJsonSource>(SRC_ZONE)?.setGeoJson(
-            zone?.takeIf { it.size >= 2 }?.let { pts ->
-                FeatureCollection.fromFeature(
-                    Feature.fromGeometry(LineString.fromLngLats(pts.map { Point.fromLngLat(it.lon, it.lat) })),
-                )
-            } ?: EMPTY,
-        )
-    }
-
     LaunchedEffect(style, start) { style?.getSourceAs<GeoJsonSource>(SRC_START)?.setGeoJson(pointOrEmpty(start)) }
     LaunchedEffect(style, destination) { style?.getSourceAs<GeoJsonSource>(SRC_DEST)?.setGeoJson(pointOrEmpty(destination)) }
 
@@ -186,7 +164,6 @@ private const val SRC_ROUTE = "route"
 private const val SRC_START = "start"
 private const val SRC_DEST = "dest"
 private const val SRC_CAR = "car"
-private const val SRC_ZONE = "zone"
 private val EMPTY: FeatureCollection = FeatureCollection.fromFeatures(emptyList<Feature>())
 
 private fun pointOrEmpty(p: GeoPoint?): FeatureCollection =

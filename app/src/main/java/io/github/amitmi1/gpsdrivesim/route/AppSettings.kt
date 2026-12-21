@@ -3,12 +3,20 @@ package io.github.amitmi1.gpsdrivesim.route
 import android.content.Context
 import io.github.amitmi1.gpsdrivesim.core.NominatimGeocoder
 import io.github.amitmi1.gpsdrivesim.core.OsrmRouter
-import io.github.amitmi1.gpsdrivesim.core.SpeedZone
 import io.github.amitmi1.gpsdrivesim.service.DriveSettings
 
 /** Small persisted settings: the routing server and the last typed start and destination. */
 class AppSettings(context: Context) {
     private val prefs = context.applicationContext.getSharedPreferences("settings", Context.MODE_PRIVATE)
+
+    init {
+        // Earlier builds saved an average-speed zone; that feature was removed.
+        if (prefs.contains(OLD_ZONE_KEYS[0])) {
+            val e = prefs.edit()
+            OLD_ZONE_KEYS.forEach { e.remove(it) }
+            e.apply()
+        }
+    }
 
     var osrmBaseUrl: String
         get() = prefs.getString(KEY_OSRM, null) ?: OsrmRouter.DEMO_SERVER
@@ -44,31 +52,6 @@ class AppSettings(context: Context) {
             .apply()
     }
 
-    fun loadZone(): SpeedZone? {
-        if (!prefs.contains(KEY_ZONE_START)) return null
-        return try {
-            SpeedZone(
-                prefs.getFloat(KEY_ZONE_START, 0f).toDouble(),
-                prefs.getFloat(KEY_ZONE_END, 0f).toDouble(),
-                prefs.getFloat(KEY_ZONE_LIMIT, 0f).toDouble(),
-            )
-        } catch (e: IllegalArgumentException) {
-            null
-        }
-    }
-
-    fun saveZone(zone: SpeedZone?) {
-        val e = prefs.edit()
-        if (zone == null) {
-            e.remove(KEY_ZONE_START).remove(KEY_ZONE_END).remove(KEY_ZONE_LIMIT)
-        } else {
-            e.putFloat(KEY_ZONE_START, zone.startMeters.toFloat())
-                .putFloat(KEY_ZONE_END, zone.endMeters.toFloat())
-                .putFloat(KEY_ZONE_LIMIT, zone.limitKmh.toFloat())
-        }
-        e.apply()
-    }
-
     private companion object {
         const val KEY_SEARCH = "search_base_url"
         const val KEY_SPEED = "target_speed_kmh"
@@ -76,9 +59,7 @@ class AppSettings(context: Context) {
         const val KEY_ACCURACY = "accuracy_m"
         const val KEY_CURVES = "slow_in_curves"
         const val KEY_NOISE = "noise_m"
-        const val KEY_ZONE_START = "zone_start_m"
-        const val KEY_ZONE_END = "zone_end_m"
-        const val KEY_ZONE_LIMIT = "zone_limit_kmh"
+        val OLD_ZONE_KEYS = listOf("zone_start_m", "zone_end_m", "zone_limit_kmh")
         const val KEY_OSRM = "osrm_base_url"
         const val KEY_START = "last_start"
         const val KEY_DEST = "last_destination"

@@ -15,7 +15,7 @@ nothing to hide that.
 | 2 | Foreground service and mock provider, hard-coded straight route, location read-back test | done: tests pass on an Android 15 emulator (Google Play) and a Galaxy S24 Ultra (Android 16); a 4-minute drive with the screen off and the app in the background published every 1 Hz fix |
 | 3 | OSRM routing, GPX import | done: tests pass on a Galaxy S24 Ultra (Android 16), including a real OSRM request; road route planned, saved across restart and driven from the app screen |
 | 4 | Map UI, place search and speed controls | built: 12 device tests pass on a Galaxy S24 Ultra (Android 16), including live speed change, pause, restart, 5 Hz, and curve slowing at 10×; map, route and car-follow checked on screen, and another app (a speed-camera app) followed the drive. Place search, map taps and road routing from them checked by hand on the phone (Hebrew locale) |
-| 5 | GPS noise, test scenarios and average-speed zones | built: 18 device tests pass on a Galaxy S24 Ultra (Android 16), including each scenario and a zone measured at 10×; zone card and map overlay not yet checked by hand |
+| 5 | GPS noise and test scenarios | built: device tests pass on a Galaxy S24 Ultra (Android 16), including each scenario. An average-speed zone was built and then removed to keep the app simple: apps that warn about average-speed zones measure them themselves |
 
 
 ## Choosing a route
@@ -103,19 +103,6 @@ settings, in real time), and the speed limit of a bend ahead.
 Scenario times are drive time, so the time multiplier speeds them up too. Every fix is still
 flagged as mock: noise and scenarios change positions and accuracy, never the mock flag.
 
-## Average-speed zone
-
-A stretch of the route with an average speed limit, like a pair of section-control cameras. Set its
-start and end in km along the route (or choose *Map tap sets: Zone start / Zone end* and tap near the
-route; taps snap to it) and the limit in km/h. The zone is drawn in orange on the map and saved; it
-is cleared when another route is chosen.
-
-While driving, the zone card shows the distance to the zone, then inside it the distance and time so
-far, the average speed, and the highest speed you can drive for the rest of the zone and still finish
-at the limit. At the end it shows the final average and whether it was over the limit. Entry and exit
-times are interpolated between fixes, so the result does not depend on the update rate. A zone set
-after the car has passed its start is not measured on that drive.
-
 ## Setup on the phone or emulator
 
 1. **Enable Developer options:** Settings > About phone > tap *Build number* seven times.
@@ -152,14 +139,14 @@ provider test.
   `GpxParser` (GPX 1.0/1.1; DTDs and external entities refused), `Polyline`, `Coordinates`,
   `Geo` (distance, bearing, great-circle interpolation),
   `NominatimGeocoder` (rate-limited place search), `CurveSpeedLimits` (speed cap from route bends),
-  `GpsJitter` and `ScenarioEngine` (noise and test scenarios), `ZoneTracker` (average-speed zones),
+  `GpsJitter` and `ScenarioEngine` (noise and test scenarios),
   `Route` (sample a polyline by distance), `SpeedProfile` (acceleration ~2 m/s², braking to stop at the
   destination), `Simulator` (time-based: a late tick never makes the car drift).
 - `app/` – Android: `RoutePlanner` and `RouteStore` (build, select and save the route),
   `SimulationService` (foreground service, partial wake lock, 1 Hz loop),
   `MockLocationPublisher` (GPS + network test providers), `FusedMockPublisher` (Google fused provider
   mock mode), `SimControls` (live speed, pause, restart and output settings), a Compose screen with a
-  MapLibre map (`RouteMap`), route input with place search, drive controls, scenario and zone cards,
+  MapLibre map (`RouteMap`), route input with place search, drive controls, scenario card,
   and the instrumented test.
 
 ## Known limits
@@ -175,9 +162,7 @@ provider test.
   elevations are used when the file has them.
 - **The device test `routesByRoadThroughTheOsrmServer`** sends one real request to the public demo server.
 - **The device tests reset the drive settings** to their defaults (50 km/h, 1 Hz, 5 m, curves on,
-  no noise) and clear the saved average-speed zone.
-- **A zone is measured along the route**, not by GPS position: noise and position jumps do not change
-  its result, as a real section-control system with exact camera times would not either.
+  no noise).
 - **The map needs a network connection** for its tiles; the drive itself does not.
 - **Endpoint markers** show the typed start and destination, not the ends of an imported GPX track.
 - **Stopping:** when the drive reaches the end of the route the app keeps reporting the final position

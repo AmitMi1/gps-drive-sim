@@ -28,8 +28,6 @@ import io.github.amitmi1.gpsdrivesim.core.OsrmRouter
 import io.github.amitmi1.gpsdrivesim.core.RoutingError
 import io.github.amitmi1.gpsdrivesim.core.Route
 import io.github.amitmi1.gpsdrivesim.core.Scenario
-import io.github.amitmi1.gpsdrivesim.core.SpeedZone
-import io.github.amitmi1.gpsdrivesim.core.ZonePhase
 import io.github.amitmi1.gpsdrivesim.core.RoutingResult
 import io.github.amitmi1.gpsdrivesim.route.AppSettings
 import io.github.amitmi1.gpsdrivesim.route.PlannedRoute
@@ -83,7 +81,6 @@ class MockLocationInstrumentedTest {
         SimControls.init(AppSettings(context))
         SimControls.update { DriveSettings() }
         SimControls.resetPlayback()
-        SimControls.setZone(null)
         RouteStore.selectInMemory((RoutePlanner.straightLine(DemoRoute.START, DemoRoute.END) as io.github.amitmi1.gpsdrivesim.route.PlanResult.Ok).route)
     }
 
@@ -94,7 +91,6 @@ class MockLocationInstrumentedTest {
         scenario?.close()
         SimControls.update { DriveSettings() }
         SimControls.resetPlayback()
-        SimControls.setZone(null)
     }
 
     @Test
@@ -341,7 +337,7 @@ class MockLocationInstrumentedTest {
         assertTrue("curve limit never shown", states.any { it.curveLimitKmh != null })
     }
 
-    // ---- Step 5: noise, scenarios, average-speed zone ----
+    // ---- Step 5: noise and test scenarios ----
 
     private fun offRoute(l: Location): Double =
         RouteStore.selected.value!!.route.project(GeoPoint(l.latitude, l.longitude)).offMeters
@@ -432,23 +428,6 @@ class MockLocationInstrumentedTest {
             val dt = samples[i].first - samples[i - 1].first
             if (dt > 0) assertTrue("braked too hard", (samples[i - 1].second - samples[i].second) / dt <= 2.5)
         }
-    }
-
-    @Test
-    fun averageSpeedZoneIsMeasuredInFastForward() {
-        SimControls.setZone(SpeedZone(200.0, 1200.0, 40.0))
-        SimControls.update { it.copy(targetSpeedKmh = 60.0, timeMultiplier = 10, updateHz = 5) }
-        setMockLocationApp(allowed = true)
-        startDrive()
-        assertTrue(
-            "zone not finished, state=${SimRepository.state.value.zone}",
-            waitUntil(20_000) { SimRepository.state.value.zone?.phase == ZonePhase.Done },
-        )
-        val zone = SimRepository.state.value.zone!!
-        // Already at 60 km/h when entering (it takes ~70 m to get there), so the average is 60.
-        assertEquals(60.0, zone.averageKmh!!, 1.0)
-        assertEquals(60.0, zone.secondsInZone, 1.5)
-        assertTrue(zone.overLimit)
     }
 
     private fun startDrive() {

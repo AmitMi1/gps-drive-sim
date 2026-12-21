@@ -21,9 +21,6 @@ import io.github.amitmi1.gpsdrivesim.core.ScenarioEngine
 import io.github.amitmi1.gpsdrivesim.core.ScenarioStatus
 import io.github.amitmi1.gpsdrivesim.core.ShapedFix
 import io.github.amitmi1.gpsdrivesim.core.SimFix
-import io.github.amitmi1.gpsdrivesim.core.SpeedZone
-import io.github.amitmi1.gpsdrivesim.core.ZoneStatus
-import io.github.amitmi1.gpsdrivesim.core.ZoneTracker
 import io.github.amitmi1.gpsdrivesim.core.Simulator
 import io.github.amitmi1.gpsdrivesim.route.AppSettings
 import io.github.amitmi1.gpsdrivesim.route.RouteStore
@@ -43,8 +40,8 @@ import java.util.concurrent.TimeUnit
  * and while other apps are in front.
  *
  * Drives the route selected in [RouteStore], following the live [SimControls] (speed, pause,
- * restart, update rate, accuracy, curve slowing, time multiplier), applying GPS noise, test
- * scenarios, and tracking the average-speed zone.
+ * restart, update rate, accuracy, curve slowing, time multiplier), applying GPS noise and test
+ * scenarios.
  */
 class SimulationService : Service() {
 
@@ -126,8 +123,6 @@ class SimulationService : Service() {
         // Requests made before this drive started do not apply to it.
         var scenarioSeen = SimControls.scenarioRequests.value.id
         val engine = ScenarioEngine()
-        var zone: SpeedZone? = SimControls.zone.value
-        var zoneTracker = zone?.let { ZoneTracker(it) }
         SimRepository.update {
             SimState(
                 phase = SimPhase.Running,
@@ -150,7 +145,7 @@ class SimulationService : Service() {
             var lastNotificationMs = 0L
             val first = simulator.currentFix()
             if (!emit(first, engine.shape(first, 0.0, initial.accuracyMeters, initial.noiseMeters.toDouble()), initial,
-                    paused = false, eta = null, curveLimitKmh = null, scenario = null, zone = zoneTracker?.update(0.0, 0.0))) return@launch
+                    paused = false, eta = null, curveLimitKmh = null, scenario = null)) return@launch
             while (isActive) {
                 val settings = SimControls.settings.value
                 // Schedule against an absolute timeline so ticks do not drift; the simulator
@@ -169,18 +164,12 @@ class SimulationService : Service() {
                     wasPaused = false
                     tick = 0
                     engine.cancel()
-                    zoneTracker = zone?.let { ZoneTracker(it) }
                 }
                 SimControls.scenarioRequests.value.let { req ->
                     if (req.id != scenarioSeen) {
                         scenarioSeen = req.id
                         if (req.scenario == null) engine.cancel() else engine.trigger(req.scenario)
                     }
-                }
-                if (SimControls.zone.value != zone) {
-                    // A zone set mid-drive counts only if the car has not reached its start yet.
-                    zone = SimControls.zone.value
-                    zoneTracker = zone?.let { ZoneTracker(it, simulator.distanceMeters) }
                 }
                 simulator.targetSpeedKmh = settings.targetSpeedKmh
                 simulator.slowInCurves = settings.slowInCurves
@@ -192,7 +181,6 @@ class SimulationService : Service() {
                 val simDt = if (paused) 0.0 else realDt * settings.timeMultiplier
                 val fix = if (paused) simulator.currentFix() else simulator.advance(simDt)
                 val shaped = engine.shape(fix, simDt, settings.accuracyMeters, settings.noiseMeters.toDouble())
-                val zoneStatus = zoneTracker?.update(fix.distanceDoneMeters, fix.elapsedSeconds)
 
                 // The look-ahead estimate simulates the rest of the route, so refresh it every ~5 s only.
                 if (tick % (5L * settings.updateHz) == 0L) {
@@ -200,7 +188,7 @@ class SimulationService : Service() {
                 }
                 tick++
                 val curve = simulator.curveLimitMps().takeIf { it.isFinite() && it < settings.targetSpeedKmh / 3.6 }
-                if (!emit(fix, shaped, settings, paused, if (fix.arrived) 0.0 else eta, curve?.times(3.6), engine.status, zoneStatus)) break
+                if (!emit(fix, shaped, settings, paused, if (fix.arrived) 0.0 else eta, curve?.times(3.6), engine.status)) break
 
                 val nowMs = SystemClock.elapsedRealtime()
                 if (nowMs - lastNotificationMs >= 1000) {
@@ -223,7 +211,6 @@ class SimulationService : Service() {
         eta: Double?,
         curveLimitKmh: Double?,
         scenario: ScenarioStatus?,
-        zone: ZoneStatus?,
     ): Boolean {
         val accuracy = shaped.accuracyMeters
         try {
@@ -247,7 +234,6 @@ class SimulationService : Service() {
                 fixesPublished = it.fixesPublished + if (shaped.publish) 1 else 0,
                 lastFixPublished = shaped.publish,
                 scenario = scenario,
-                zone = zone,
                 noiseMeters = settings.noiseMeters,
                 targetSpeedKmh = settings.targetSpeedKmh,
                 updateHz = settings.updateHz,

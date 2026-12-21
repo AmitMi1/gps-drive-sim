@@ -81,17 +81,6 @@ class Route(points: List<GeoPoint>) {
         return RouteProjection(bestAlong.coerceIn(0.0, lengthMeters), bestOff)
     }
 
-    /** The part of the route between two distances, as a polyline including both ends. */
-    fun slice(fromMeters: Double, toMeters: Double): List<GeoPoint> {
-        val from = fromMeters.coerceIn(0.0, lengthMeters)
-        val to = toMeters.coerceIn(from, lengthMeters)
-        val out = ArrayList<GeoPoint>()
-        out += positionAt(from).point
-        for (i in points.indices) if (cumulative[i] > from && cumulative[i] < to) out += points[i]
-        out += positionAt(to).point
-        return out
-    }
-
     /** Index of the segment containing [d]: the last i with cumulative[i] <= d, at most size - 2. */
     private fun segmentIndex(d: Double): Int {
         var lo = 0
@@ -106,7 +95,7 @@ class Route(points: List<GeoPoint>) {
     companion object {
         /**
          * A straight (great-circle) route from [start] to [end], split into segments of at most
-         * [maxSegmentMeters] so that later curve and zone logic has points to work with.
+         * [maxSegmentMeters] so that later curve logic has points to work with.
          */
         fun straight(start: GeoPoint, end: GeoPoint, maxSegmentMeters: Double = 50.0): Route {
             val total = Geo.distance(start, end)

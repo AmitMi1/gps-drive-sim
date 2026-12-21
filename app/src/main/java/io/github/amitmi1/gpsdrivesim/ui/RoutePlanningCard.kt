@@ -46,11 +46,10 @@ import io.github.amitmi1.gpsdrivesim.route.PlanResult
 import io.github.amitmi1.gpsdrivesim.route.RoutePlanner
 import io.github.amitmi1.gpsdrivesim.route.RouteSource
 import io.github.amitmi1.gpsdrivesim.route.RouteStore
-import io.github.amitmi1.gpsdrivesim.service.SimControls
 import kotlinx.coroutines.launch
 import java.util.Locale
 
-enum class TapTarget { Start, Destination, ZoneStart, ZoneEnd }
+enum class TapTarget { Start, Destination }
 
 /** Start and destination text, shared by the text fields, the map and the place search. */
 @Stable
@@ -58,33 +57,20 @@ class RouteInputState(
     startText: String,
     destText: String,
     tapTarget: TapTarget,
-    zoneStartText: String = "",
-    zoneEndText: String = "",
-    zoneLimitText: String = "",
 ) {
     var startText by mutableStateOf(startText)
     var destText by mutableStateOf(destText)
-    /** Average-speed zone, in km along the route and km/h. */
-    var zoneStartText by mutableStateOf(zoneStartText)
-    var zoneEndText by mutableStateOf(zoneEndText)
-    var zoneLimitText by mutableStateOf(zoneLimitText)
     /** Which field the next map tap fills. */
     var tapTarget by mutableStateOf(tapTarget)
 
     val start: GeoPoint? get() = Coordinates.parse(startText)
     val destination: GeoPoint? get() = Coordinates.parse(destText)
 
-    /**
-     * Fills the field chosen by [tapTarget]; after the start, the next tap sets the destination
-     * (and after the zone start, the zone end). [alongRouteMeters] gives where a point lies on the
-     * selected route, for the zone; null when no route is selected.
-     */
-    fun setFromMap(p: GeoPoint, alongRouteMeters: (GeoPoint) -> Double?) {
+    /** Fills the field chosen by [tapTarget]; after the start, the next tap sets the destination. */
+    fun setFromMap(p: GeoPoint) {
         when (tapTarget) {
             TapTarget.Start -> { startText = format(p); tapTarget = TapTarget.Destination }
             TapTarget.Destination -> destText = format(p)
-            TapTarget.ZoneStart -> alongRouteMeters(p)?.let { zoneStartText = formatKm(it); tapTarget = TapTarget.ZoneEnd }
-            TapTarget.ZoneEnd -> alongRouteMeters(p)?.let { zoneEndText = formatKm(it) }
         }
     }
 
@@ -94,11 +80,10 @@ class RouteInputState(
 
     companion object {
         fun format(p: GeoPoint): String = String.format(Locale.US, "%.6f, %.6f", p.lat, p.lon)
-        fun formatKm(meters: Double): String = String.format(Locale.US, "%.2f", meters / 1000)
 
         val Saver = listSaver<RouteInputState, String>(
-            save = { listOf(it.startText, it.destText, it.tapTarget.name, it.zoneStartText, it.zoneEndText, it.zoneLimitText) },
-            restore = { RouteInputState(it[0], it[1], TapTarget.valueOf(it[2]), it[3], it[4], it[5]) },
+            save = { listOf(it.startText, it.destText, it.tapTarget.name) },
+            restore = { RouteInputState(it[0], it[1], TapTarget.valueOf(it[2])) },
         )
     }
 }
@@ -108,13 +93,7 @@ fun rememberRouteInputState(): RouteInputState {
     val context = LocalContext.current
     return rememberSaveable(saver = RouteInputState.Saver) {
         val settings = AppSettings(context)
-        val zone = settings.loadZone()
-        RouteInputState(
-            settings.lastStart, settings.lastDestination, TapTarget.Start,
-            zone?.let { RouteInputState.formatKm(it.startMeters) } ?: "",
-            zone?.let { RouteInputState.formatKm(it.endMeters) } ?: "",
-            zone?.let { String.format(Locale.US, "%.0f", it.limitKmh) } ?: "",
-        )
+        RouteInputState(settings.lastStart, settings.lastDestination, TapTarget.Start)
     }
 }
 
@@ -142,8 +121,6 @@ fun RoutePlanningCard(enabled: Boolean, input: RouteInputState) {
         when (result) {
             is PlanResult.Ok -> {
                 RouteStore.select(context, result.route)
-                // A zone belongs to the route it was set on.
-                SimControls.setZone(null)
                 error = null
             }
             is PlanResult.Failed -> error = result

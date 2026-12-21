@@ -2,14 +2,13 @@ package io.github.amitmi1.gpsdrivesim.core
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import kotlin.math.abs
 import kotlin.math.sqrt
 
-class ScenarioAndZoneTest {
+class ScenarioTest {
     private val start = GeoPoint(32.0700, 34.7800)
     private val end = GeoPoint(32.0950, 34.7900)
     private val route = Route.straight(start, end)
@@ -32,13 +31,6 @@ class ScenarioAndZoneTest {
         assertEquals(25.0, proj.offMeters, 0.3)
         assertEquals(0.0, route.project(start).alongMeters, 1e-6)
         assertEquals(route.lengthMeters, route.project(Geo.destination(end, 20.0, 500.0)).alongMeters, 1e-6)
-    }
-
-    @Test
-    fun sliceCoversTheRequestedStretch() {
-        val part = Route(route.slice(500.0, 1500.0))
-        assertEquals(1000.0, part.lengthMeters, 0.5)
-        assertEquals(0.0, Geo.distance(part.points.first(), route.positionAt(500.0).point), 0.01)
     }
 
     @Test
@@ -123,45 +115,5 @@ class ScenarioAndZoneTest {
         assertEquals(11, speeds.count { it < 0.01 })
         assertTrue("did not drive on", speeds.last() > 10.0)
         assertNull(engine.status)
-    }
-
-    @Test
-    fun zoneTrackerMeasuresAverageSpeedWithInterpolatedEntryAndExit() {
-        val zone = SpeedZone(1000.0, 2000.0, 60.0)
-        val tracker = ZoneTracker(zone)
-        // Constant 20 m/s, sampled every 3 s so entry and exit fall between samples.
-        var status: ZoneStatus? = null
-        var t = 0.0
-        while (t <= 150.0) {
-            status = tracker.update(minOf(20.0 * t, 2500.0), t)
-            if (t == 51.0) {
-                assertEquals(ZonePhase.Inside, status.phase)
-                assertEquals(72.0, status.averageKmh!!, 1e-6)
-                // 1 s in, 980 m left, 59 s of the 60 s minimum left.
-                assertEquals(980.0 / 59.0 * 3.6, status.maxSpeedForRestKmh!!, 1e-6)
-                assertFalse(status.overLimit)
-            }
-            t += 3.0
-        }
-        assertEquals(ZonePhase.Done, status!!.phase)
-        assertEquals(50.0, status.secondsInZone, 1e-6)
-        assertEquals(72.0, status.averageKmh!!, 1e-6)
-        assertTrue(status.overLimit)
-    }
-
-    @Test
-    fun zoneTrackerTellsTheSpeedThatStillKeepsTheLimit() {
-        val zone = SpeedZone(0.0, 1000.0, 50.0) // 72 s minimum
-        val tracker = ZoneTracker(zone)
-        tracker.update(0.0, 0.0)
-        val s = tracker.update(500.0, 50.0) // half way at 36 km/h, 22 s of budget left
-        assertEquals(36.0, s.averageKmh!!, 1e-6)
-        assertEquals(500.0 / 22.0 * 3.6, s.maxSpeedForRestKmh!!, 1e-6)
-        assertFalse(s.overLimit)
-        val before = ZoneTracker(SpeedZone(300.0, 400.0, 50.0)).update(100.0, 10.0)
-        assertEquals(ZonePhase.Before, before.phase)
-        assertEquals(200.0, before.distanceToStartMeters, 1e-9)
-        assertEquals(ZonePhase.Missed, ZoneTracker(zone, startDistanceMeters = 10.0).update(20.0, 1.0).phase)
-        assertNotNull(SpeedZone(0.0, 1.0, 1.0))
     }
 }
