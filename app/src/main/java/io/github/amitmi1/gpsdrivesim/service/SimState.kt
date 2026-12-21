@@ -1,0 +1,44 @@
+package io.github.amitmi1.gpsdrivesim.service
+
+import io.github.amitmi1.gpsdrivesim.core.SimFix
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+
+enum class SimPhase { Idle, Running, Arrived, Error }
+
+enum class SimError {
+    /** The app is not chosen under Developer options > Select mock location app. */
+    NotMockLocationApp,
+    /** Location permission was not granted, so the location foreground service cannot start. */
+    MissingLocationPermission,
+    Unexpected,
+}
+
+/** Whether Google Play's fused location provider is also receiving the mock fixes. */
+enum class FusedStatus { Off, Starting, Active, Unavailable, Failed }
+
+data class SimState(
+    val phase: SimPhase = SimPhase.Idle,
+    val fix: SimFix? = null,
+    val targetSpeedKmh: Double = 0.0,
+    val routeLengthMeters: Double = 0.0,
+    val updateHz: Int = 1,
+    val accuracyMeters: Float = 5f,
+    val error: SimError? = null,
+    val errorDetail: String? = null,
+    val fusedStatus: FusedStatus = FusedStatus.Off,
+    val fixesPublished: Long = 0,
+)
+
+/**
+ * Single source of truth for the running simulation. The service writes it; the UI (and the
+ * instrumented test) only observe it, so the screen survives rotation and process-local restarts.
+ */
+object SimRepository {
+    private val _state = MutableStateFlow(SimState())
+    val state: StateFlow<SimState> = _state.asStateFlow()
+
+    internal fun update(transform: (SimState) -> SimState) = _state.update(transform)
+}
