@@ -12,7 +12,7 @@ nothing to hide that.
 | Step | Scope | State |
 |---|---|---|
 | 1 | Plan and risks | done |
-| 2 | Foreground service and mock provider, hard-coded straight route, location read-back test | done: all tests pass on an Android 15 emulator with Google Play; not yet tried on a physical phone or with the screen off |
+| 2 | Foreground service and mock provider, hard-coded straight route, location read-back test | done: tests pass on an Android 15 emulator (Google Play) and a Galaxy S24 Ultra (Android 16); a 4-minute drive with the screen off and the app in the background published every 1 Hz fix |
 | 3 | OSRM routing, GPX import | not started |
 | 4 | Map UI and speed controls | not started |
 | 5 | Test scenarios and average-speed zones | not started |
@@ -71,6 +71,10 @@ provider test.
   used in step 3.
 - **Stopping:** when the drive reaches the end of the route the app keeps reporting the final position
   (standing still), like a real receiver, until you press Stop.
+- **Wireless debugging** (adb over Wi-Fi) disconnects when the phone's screen turns off. The drive keeps
+  running; reconnect after waking the phone. Use USB to watch a screen-off run live.
+- **Doze:** the screen-off check so far lasted 4 minutes. Deep Doze only starts after a longer idle period,
+  so long screen-off drives are not verified yet.
 - **Process death:** if Android kills the app, the drive stops. Resume support comes in a later step.
 - Library versions were picked in December 2026 without access to Google's Maven repository from the
   build machine; Android Studio may suggest newer AndroidX versions, which are safe to accept.
