@@ -211,7 +211,9 @@ fun DriveSettingsSheet(settings: DriveSettings, onChange: SettingsChange, onDism
             SpeedSettings(settings, onChange)
             HorizontalDivider()
             OutputSettings(settings, onChange)
-            Button(onClick = onDismiss, modifier = Modifier.fillMaxWidth().height(48.dp)) { Text("Done") }
+            Button(onClick = onDismiss, modifier = Modifier.fillMaxWidth().height(52.dp)) {
+                Text("Done", style = MaterialTheme.typography.titleSmall)
+            }
         } }
     }
 }

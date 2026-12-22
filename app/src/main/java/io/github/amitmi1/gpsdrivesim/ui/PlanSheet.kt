@@ -244,9 +244,14 @@ fun PlanSheetContent(
                 label = { Text("Straight line") },
             )
         }
-        if (start == null || dest == null) {
+        val connectHint = when {
+            start == null || dest == null -> "Choose a start and a destination first."
+            route == null && !ui.busy -> "Choose how to connect them to make the route."
+            else -> null
+        }
+        if (connectHint != null) {
             Text(
-                "Choose a start and a destination first.",
+                connectHint,
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )

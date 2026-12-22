@@ -484,13 +484,6 @@ private fun BottomBar(mode: SheetMode, state: SimState, settings: DriveSettings,
                     enabled = !setup.blocking && routeReady,
                     modifier = Modifier.fillMaxWidth().height(52.dp),
                 ) { Text("Start drive", style = MaterialTheme.typography.titleSmall) }
-                if (mode == SheetMode.Plan && !routeReady) {
-                    Text(
-                        "Start becomes available once there is a route.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
             }
         }
     }

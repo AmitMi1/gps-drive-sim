@@ -26,6 +26,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.app.NotificationManagerCompat
@@ -48,6 +49,7 @@ import io.github.amitmi1.gpsdrivesim.service.SimControls
 import io.github.amitmi1.gpsdrivesim.service.SimPhase
 import io.github.amitmi1.gpsdrivesim.service.SimRepository
 import io.github.amitmi1.gpsdrivesim.service.SimulationService
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 
 @Composable
@@ -85,6 +87,21 @@ fun MainScreen(theme: ThemeChoice, onThemeChange: (ThemeChoice) -> Unit) {
     }
 
     val running = state.phase == SimPhase.Running || state.phase == SimPhase.Arrived || state.phase == SimPhase.Holding
+
+    // A route made from the start and destination no longer fits once either changes: it goes, so
+    // that Route by road / Straight line is chosen again for the new points. A GPX route does not
+    // depend on them and stays. Not while driving or teleported, where the points do not plan.
+    val currentRoute by rememberUpdatedState(selected)
+    val planning by rememberUpdatedState(!running)
+    LaunchedEffect(input) {
+        snapshotFlow { input.start to input.destination }.drop(1).collect {
+            val r = currentRoute
+            if (planning && r != null && r.source != RouteSource.Gpx) {
+                RouteStore.clear(context)
+                planUi.problem = null
+            }
+        }
+    }
     // Back collapses the open drive or teleport panel; elsewhere it leaves the app as usual.
     BackHandler(enabled = expanded && running) { expanded = false }
 

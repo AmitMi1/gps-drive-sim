@@ -62,7 +62,8 @@ Then:
   points, otherwise waypoints. Elevations (`<ele>`) become the altitude of the fixes. Timestamps in the
   file are ignored: the drive is re-timed by the speed profile.
 
-The selected route is saved and survives app restarts.
+The selected route is saved and survives app restarts. Changing the start or destination clears a
+road or straight-line route, so the way to connect the new points is chosen again; a GPX route stays.
 
 ### Routing server
 
