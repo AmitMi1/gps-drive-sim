@@ -148,7 +148,9 @@ object SimTheme {
 
 /**
  * The app's theme. The app is English-only, so it is always left-to-right, also on Hebrew or
- * Arabic phones, where values like "50 km/h" and "10×" would otherwise be mirrored.
+ * Arabic phones, where values like "50 km/h" and "10×" would otherwise be mirrored. The manifest
+ * says so too (supportsRtl="false"), for windows of their own, such as bottom sheets and menus,
+ * which do not get this setting.
  */
 @Composable
 fun GpsDriveSimTheme(dark: Boolean = isSystemInDarkTheme(), content: @Composable () -> Unit) {
