@@ -33,6 +33,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.util.Locale
 import java.util.concurrent.TimeUnit
 
@@ -47,7 +48,11 @@ import java.util.concurrent.TimeUnit
  */
 class SimulationService : Service() {
 
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    // The update loops run on the main thread, like onStartCommand: a Stop then never lands in the
+    // middle of a tick, which would remove the providers while the tick publishes to them (a false
+    // error), and no tick runs after Stop (no state or notification brought back). Only the costly
+    // ETA look-ahead runs elsewhere, while its loop waits.
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var loop: Job? = null
     private var wakeLock: PowerManager.WakeLock? = null
     private lateinit var publisher: MockLocationPublisher
@@ -194,7 +199,8 @@ class SimulationService : Service() {
 
                 // The look-ahead estimate simulates the rest of the route, so refresh it every ~5 s only.
                 if (tick % (5L * settings.updateHz) == 0L) {
-                    eta = simulator.estimateRemainingSeconds()?.div(settings.timeMultiplier)
+                    val sim = simulator
+                    eta = withContext(Dispatchers.Default) { sim.estimateRemainingSeconds() }?.div(settings.timeMultiplier)
                 }
                 tick++
                 val curve = simulator.curveLimitMps().takeIf { it.isFinite() && it < settings.targetSpeedKmh / 3.6 }

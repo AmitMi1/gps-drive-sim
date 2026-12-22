@@ -480,6 +480,27 @@ class MockLocationInstrumentedTest {
         assertEquals(SimPhase.Holding, SimRepository.state.value.phase)
     }
 
+    @Test
+    fun quickStartStopEndsCleanEveryTime() {
+        setMockLocationApp(allowed = true)
+        scenario = ActivityScenario.launch(MainActivity::class.java)
+        repeat(20) { i ->
+            ContextCompat.startForegroundService(context, SimulationService.startIntent(context))
+            assertTrue("run $i did not start", waitUntil(10_000) { SimRepository.state.value.phase == SimPhase.Running })
+            // Stop at different points of the tick.
+            SystemClock.sleep((i * 37L) % 260)
+            context.startService(SimulationService.stopIntent(context))
+            assertTrue(
+                "run $i did not stop cleanly: ${SimRepository.state.value.phase} ${SimRepository.state.value.errorDetail}",
+                waitUntil(5_000) { SimRepository.state.value.phase == SimPhase.Idle },
+            )
+        }
+        SystemClock.sleep(1_500)
+        assertEquals("a tick ran after Stop", SimPhase.Idle, SimRepository.state.value.phase)
+        val nm = context.getSystemService(android.app.NotificationManager::class.java)
+        assertTrue("notification left after Stop", nm.activeNotifications.isEmpty())
+    }
+
     private fun startDrive() {
         startService()
         assertTrue(
