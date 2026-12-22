@@ -58,6 +58,7 @@ import io.github.amitmi1.gpsdrivesim.ui.components.SheetCard
 import io.github.amitmi1.gpsdrivesim.ui.components.StatusRow
 import io.github.amitmi1.gpsdrivesim.ui.components.ValueStepper
 import io.github.amitmi1.gpsdrivesim.ui.components.WarpTag
+import io.github.amitmi1.gpsdrivesim.ui.theme.LeftToRight
 import io.github.amitmi1.gpsdrivesim.ui.theme.Readout
 import io.github.amitmi1.gpsdrivesim.ui.theme.SimTheme
 import java.util.Locale
@@ -195,7 +196,7 @@ fun DriveSettingsLine(settings: DriveSettings, onChange: () -> Unit) {
 @Composable
 fun DriveSettingsSheet(settings: DriveSettings, onChange: SettingsChange, onDismiss: () -> Unit) {
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
-        Column(
+        LeftToRight { Column(
             Modifier
                 .verticalScroll(rememberScrollState())
                 .padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
@@ -211,7 +212,7 @@ fun DriveSettingsSheet(settings: DriveSettings, onChange: SettingsChange, onDism
             HorizontalDivider()
             OutputSettings(settings, onChange)
             Button(onClick = onDismiss, modifier = Modifier.fillMaxWidth().height(48.dp)) { Text("Done") }
-        }
+        } }
     }
 }
 
