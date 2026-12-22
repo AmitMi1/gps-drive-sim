@@ -444,17 +444,17 @@ fun TestTabContent(
             "Signal gap", "No locations",
             "No location at all for a while, as in a tunnel. The car keeps driving, so the next location appears further on.",
             enabled = canTrigger, isActive = active == "Signal gap",
-            fields = { NumField(gapS, "s") { gapS = it } },
-            build = { gapS.positive()?.let { Scenario.SignalGap(it) } },
+            fields = { NumField(gapS, "s", Scenario.MAX_SECONDS) { gapS = it } },
+            build = { gapS.positive(Scenario.MAX_SECONDS)?.let { Scenario.SignalGap(it) } },
             onTrigger = onTrigger,
         )
         ScenarioRow(
             "Accuracy drop", "Poor fix",
             "For a while, locations get less precise: they claim the accuracy you set and really wander that far, as between tall buildings.",
             enabled = canTrigger, isActive = active?.startsWith("Poor accuracy") == true,
-            fields = { NumField(dropS, "s") { dropS = it }; NumField(dropM, "m") { dropM = it } },
+            fields = { NumField(dropS, "s", Scenario.MAX_SECONDS) { dropS = it }; NumField(dropM, "m", Scenario.MAX_METERS) { dropM = it } },
             build = {
-                val s = dropS.positive(); val m = dropM.positive()
+                val s = dropS.positive(Scenario.MAX_SECONDS); val m = dropM.positive(Scenario.MAX_METERS)
                 if (s != null && m != null) Scenario.AccuracyDegradation(s, m.toFloat()) else null
             },
             onTrigger = onTrigger,
@@ -463,16 +463,16 @@ fun TestTabContent(
             "Position jump", "One bad point",
             "A single bad location, this far to the side of the road, then back to normal. Tests how an app treats one wrong reading.",
             enabled = canTrigger, isActive = active == "Position jump",
-            fields = { NumField(jumpM, "m") { jumpM = it } },
-            build = { jumpM.positive()?.let { Scenario.PositionJump(it) } },
+            fields = { NumField(jumpM, "m", Scenario.MAX_METERS) { jumpM = it } },
+            build = { jumpM.positive(Scenario.MAX_METERS)?.let { Scenario.PositionJump(it) } },
             onTrigger = onTrigger,
         )
         if (!holding) ScenarioRow(
             "Standstill", "Stop, drive on",
             "The car brakes normally, waits, then drives on, as at a traffic light.",
             enabled = canTrigger, isActive = active == "Standstill" || active == "Braking to standstill",
-            fields = { NumField(standS, "s") { standS = it } },
-            build = { standS.positive()?.let { Scenario.Standstill(it) } },
+            fields = { NumField(standS, "s", Scenario.MAX_SECONDS) { standS = it } },
+            build = { standS.positive(Scenario.MAX_SECONDS)?.let { Scenario.Standstill(it) } },
             onTrigger = onTrigger,
         )
     }
@@ -509,13 +509,13 @@ private fun ScenarioRow(
 }
 
 @Composable
-private fun NumField(value: String, unit: String, onChange: (String) -> Unit) {
+private fun NumField(value: String, unit: String, max: Double, onChange: (String) -> Unit) {
     OutlinedTextField(
         value = value,
         onValueChange = onChange,
         suffix = { Text(unit) },
         singleLine = true,
-        isError = value.positive() == null,
+        isError = value.positive(max) == null,
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
         textStyle = MaterialTheme.typography.bodyMedium.merge(Readout.body).copy(textAlign = TextAlign.End),
         shape = RoundedCornerShape(12.dp),
@@ -523,8 +523,8 @@ private fun NumField(value: String, unit: String, onChange: (String) -> Unit) {
     )
 }
 
-/** A positive number, or null. */
-private fun String.positive(): Double? = trim().toDoubleOrNull()?.takeIf { it > 0 && it.isFinite() }
+/** A number above 0 and at most [max], or null. */
+private fun String.positive(max: Double): Double? = trim().toDoubleOrNull()?.takeIf { it > 0 && it <= max }
 
 /** Status tab: everything being published, where it goes, and what other apps see. */
 @Composable

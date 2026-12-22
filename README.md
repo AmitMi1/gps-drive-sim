@@ -60,7 +60,8 @@ Then:
 - **Straight line:** goes directly from start to destination. Useful when routing fails or for off-road tests.
 - **Import a GPX file instead:** pick a `.gpx` file. Track points are used (all segments, in order), otherwise route
   points, otherwise waypoints. Elevations (`<ele>`) become the altitude of the fixes. Timestamps in the
-  file are ignored: the drive is re-timed by the speed profile.
+  file are ignored: the drive is re-timed by the speed profile. Files over 50 MB or with more than 200,000
+  points are refused with a message (split long tracks).
 
 The selected route is saved and survives app restarts. Changing the start or destination clears a
 road or straight-line route, so the way to connect the new points is chosen again; a GPX route stays.
@@ -76,7 +77,8 @@ server's Retry-After before trying again.
 
 To self-host, run OSRM (for example the `osrm/osrm-backend` Docker image with an extract from
 [Geofabrik](https://download.geofabrik.de/)) and enter its URL, such as `http://192.168.0.10:5000`, in the
-*Routing server URL* field (under *Advanced: routing server* in the plan sheet). Errors are shown in plain words with buttons to fall back to a straight line or a
+*Routing server URL* field (under *Advanced: routing server* in the plan sheet). Plain `http://` is allowed, since a
+server on your own network rarely has a certificate; such requests are not encrypted. Errors are shown in plain words with buttons to fall back to a straight line or a
 GPX file.
 
 ### Map
@@ -203,6 +205,9 @@ provider test.
 
 ## Known limits
 
+- **If the app is killed** (force stop, crash, or the system ends it) while driving, Android keeps
+  reporting the last simulated location, since the app had no chance to remove its test providers.
+  Opening the app again removes them; restarting the phone does too.
 - **Apps can detect mock locations and some reject them**, by design (banking, some games, some fleet
   apps). This tool does not try to get around that.
 - **Fused location:** many apps read Google Play's fused provider. The app also feeds it through

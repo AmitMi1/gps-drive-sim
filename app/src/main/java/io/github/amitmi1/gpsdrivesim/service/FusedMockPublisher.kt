@@ -48,6 +48,20 @@ class FusedMockPublisher(private val context: Context) {
         }
     }
 
+    /**
+     * Turns fused mock mode off even if this process did not turn it on: a killed earlier run
+     * may have left it on. Failures (not the mock location app, no Play services) are ignored.
+     */
+    @SuppressLint("MissingPermission")
+    fun clearLeftovers() {
+        if (GoogleApiAvailability.getInstance().isGooglePlayServicesAvailable(context) != ConnectionResult.SUCCESS) return
+        try {
+            client.setMockMode(false).addOnFailureListener { }
+        } catch (e: SecurityException) {
+            // Not allowed to mock: then nothing of ours is left on.
+        }
+    }
+
     private companion object {
         const val FUSED_PROVIDER = "fused"
     }

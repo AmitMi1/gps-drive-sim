@@ -8,6 +8,33 @@ import org.junit.Test
 
 class GpxParserTest {
     @Test
+    fun hugeFilesAndTooManyPointsAreRefusedWithoutReadingThemIntoMemory() {
+        // A stream that never ends: refused at the size limit, not read until memory runs out.
+        val endless = object : java.io.InputStream() {
+            private val head = "<gpx><name>".toByteArray()
+            private var i = 0
+            override fun read(): Int = if (i < head.size) head[i++].toInt() else 'a'.code
+        }
+        val big = assertThrows(GpxException::class.java) { GpxParser.parse(endless) }
+        assertTrue(big.message, big.message!!.contains("too large"))
+
+        val many = buildString {
+            append("<gpx><trk><trkseg>")
+            repeat(GpxParser.MAX_POINTS + 1) { append("<trkpt lat=\"32.0\" lon=\"34.0\"/>") }
+            append("</trkseg></trk></gpx>")
+        }
+        val e = assertThrows(GpxException::class.java) { GpxParser.parse(many.byteInputStream()) }
+        assertTrue(e.message, e.message!!.contains("points"))
+    }
+
+    @Test
+    fun aVeryLongNameIsCut() {
+        val gpx = "<gpx><name>" + "x".repeat(100_000) + "</name><trk><trkseg>" +
+            "<trkpt lat=\"32.0\" lon=\"34.0\"/><trkpt lat=\"32.01\" lon=\"34.0\"/></trkseg></trk></gpx>"
+        assertTrue(GpxParser.parse(gpx.byteInputStream()).name!!.length <= 500)
+    }
+
+    @Test
     fun readsAllTrackSegmentsInOrderWithElevation() {
         val gpx = """<?xml version="1.0" encoding="UTF-8"?>
             <gpx version="1.1" creator="test" xmlns="http://www.topografix.com/GPX/1/1">

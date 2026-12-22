@@ -58,6 +58,27 @@ class ScenarioTest {
     }
 
     @Test
+    fun hugeOrInfiniteValuesAreCappedSoPositionsStayValid() {
+        val sim = Simulator(route, 50.0)
+        for (m in listOf(1e5f, 1e8f, Float.POSITIVE_INFINITY, Float.NaN)) {
+            val engine = ScenarioEngine(GpsJitter(3))
+            engine.trigger(Scenario.AccuracyDegradation(5.0, m))
+            repeat(5) {
+                val out = engine.shape(sim.advance(1.0), 1.0, 5f, 0.0)
+                assertTrue("lat ${out.lat} for $m", out.lat.isFinite() && out.lat in -90.0..90.0)
+                assertTrue("lon ${out.lon} for $m", out.lon.isFinite() && out.lon in -180.0..180.0)
+                assertTrue("accuracy ${out.accuracyMeters} for $m", out.accuracyMeters <= Scenario.MAX_METERS.toFloat())
+            }
+        }
+        val engine = ScenarioEngine(GpsJitter(3))
+        engine.trigger(Scenario.PositionJump(Double.POSITIVE_INFINITY))
+        val fix = sim.advance(1.0)
+        val out = engine.shape(fix, 1.0, 5f, 0.0)
+        assertTrue(out.lat.isFinite() && out.lon.isFinite())
+        assertTrue(Geo.distance(GeoPoint(fix.lat, fix.lon), GeoPoint(out.lat, out.lon)) <= Scenario.MAX_METERS + 1)
+    }
+
+    @Test
     fun signalGapSuppressesFixesForItsDuration() {
         val sim = Simulator(route, 50.0)
         val engine = ScenarioEngine(GpsJitter(1))

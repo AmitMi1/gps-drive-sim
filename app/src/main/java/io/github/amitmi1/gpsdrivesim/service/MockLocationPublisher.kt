@@ -43,6 +43,13 @@ class MockLocationPublisher(private val locationManager: LocationManager) {
         providers.forEach(::removeQuietly)
     }
 
+    /**
+     * Removes test providers left behind by a run that did not end cleanly: when the process is
+     * killed, teardown never runs and the phone keeps reporting the last simulated location.
+     * Safe to call when there are none, or when this app is not the mock location app.
+     */
+    fun clearLeftovers() = stop()
+
     private fun removeQuietly(provider: String) {
         try {
             locationManager.removeTestProvider(provider)

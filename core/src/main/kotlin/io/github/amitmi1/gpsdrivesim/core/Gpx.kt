@@ -25,8 +25,15 @@ class GpxException(message: String, cause: Throwable? = null) : Exception(messag
  */
 object GpxParser {
 
+    /** Largest file read; real tracks are far smaller. Beyond it the file is refused, not read into memory. */
+    const val MAX_BYTES = 50L * 1024 * 1024
+    /** Most points taken from one file (all kinds together). */
+    const val MAX_POINTS = 200_000
+    /** Longest text kept from one element (a name or an elevation). */
+    private const val MAX_TEXT = 500
+
     @Throws(GpxException::class)
-    fun parse(input: InputStream): GpxTrack = parse(InputSource(input))
+    fun parse(input: InputStream): GpxTrack = parse(InputSource(LimitedStream(input, MAX_BYTES)))
 
     @Throws(GpxException::class)
     fun parse(text: String): GpxTrack = parse(InputSource(StringReader(text)))
@@ -47,6 +54,7 @@ object GpxParser {
         } catch (e: SAXException) {
             throw GpxException("Not a valid GPX file: ${e.message}", e)
         } catch (e: java.io.IOException) {
+            if (e is TooLargeException) throw GpxException("The file is too large (over ${MAX_BYTES / 1024 / 1024} MB) for a GPX track.", e)
             throw GpxException("Could not read the file: ${e.message}", e)
         }
 
@@ -97,6 +105,9 @@ object GpxParser {
                     if (la == null || lo == null || la !in -90.0..90.0 || lo !in -180.0..180.0) {
                         throw SAXException("<$tag> with missing or invalid lat/lon")
                     }
+                    if (trackPoints.size + routePoints.size + waypoints.size >= MAX_POINTS) {
+                        throw SAXException("more than $MAX_POINTS points; split the track into shorter files")
+                    }
                     pointKind = tag
                     lat = la
                     lon = lo
@@ -109,7 +120,9 @@ object GpxParser {
         }
 
         override fun characters(ch: CharArray, start: Int, length: Int) {
-            if (capturing != null) text.appendRange(ch, start, start + length)
+            if (capturing != null && text.length < MAX_TEXT) {
+                text.appendRange(ch, start, start + minOf(length, MAX_TEXT - text.length))
+            }
         }
 
         override fun endElement(uri: String?, localName: String?, qName: String?) {
@@ -142,5 +155,29 @@ object GpxParser {
 
         private fun tagName(localName: String?, qName: String?): String =
             (localName?.takeIf { it.isNotEmpty() } ?: qName.orEmpty().substringAfter(':'))
+    }
+}
+
+private class TooLargeException : java.io.IOException("file too large")
+
+/** Reads [input] but fails once more than [max] bytes have come through. */
+private class LimitedStream(private val input: InputStream, private val max: Long) : java.io.FilterInputStream(input) {
+    private var count = 0L
+
+    override fun read(): Int {
+        val b = super.read()
+        if (b >= 0) add(1)
+        return b
+    }
+
+    override fun read(b: ByteArray, off: Int, len: Int): Int {
+        val n = super.read(b, off, len)
+        if (n > 0) add(n.toLong())
+        return n
+    }
+
+    private fun add(n: Long) {
+        count += n
+        if (count > max) throw TooLargeException()
     }
 }

@@ -10,6 +10,16 @@ sealed interface Scenario {
     data class PositionJump(val meters: Double) : Scenario
     /** The car brakes normally to a stop, stands for [seconds], then drives on. */
     data class Standstill(val seconds: Double) : Scenario
+
+    companion object {
+        /**
+         * Largest distance a scenario takes, for accuracy or a jump. Far beyond any real GPS error;
+         * much more and positions leave the valid range, and Android drops them.
+         */
+        const val MAX_METERS = 5_000.0
+        /** Longest a scenario lasts. */
+        const val MAX_SECONDS = 3_600.0
+    }
 }
 
 /**
@@ -77,15 +87,18 @@ class ScenarioEngine(private val jitter: GpsJitter = GpsJitter()) {
             is Scenario.AccuracyDegradation -> {
                 elapsed += simDtSeconds
                 if (elapsed <= s.seconds) {
-                    accuracy = s.accuracyMeters
+                    // Within limits even if given more: an infinite or huge value would publish
+                    // positions that are not valid.
+                    val m = s.accuracyMeters.toDouble().takeIf { it.isFinite() }?.coerceIn(0.0, Scenario.MAX_METERS) ?: Scenario.MAX_METERS
+                    accuracy = m.toFloat()
                     // Roughly half the reported 68% radius per axis.
-                    sigma = maxOf(sigma, s.accuracyMeters / 2.0)
+                    sigma = maxOf(sigma, m / 2.0)
                 } else {
                     active = null
                 }
             }
             is Scenario.PositionJump -> {
-                jumpMeters = s.meters
+                jumpMeters = s.meters.takeIf { it.isFinite() }?.coerceIn(-Scenario.MAX_METERS, Scenario.MAX_METERS) ?: 0.0
                 active = null
             }
             is Scenario.Standstill -> {
