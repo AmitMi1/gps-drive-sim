@@ -1,7 +1,25 @@
 package io.github.amitmi1.gpsdrivesim.ui
 
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animate
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.gestures.DraggableState
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.unit.Velocity
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -17,7 +35,6 @@ import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
@@ -36,7 +53,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
@@ -104,17 +120,23 @@ fun MainLayout(
 ) {
     val density = LocalDensity.current
     var topPx by remember { mutableIntStateOf(0) }
-    var sheetPx by remember { mutableIntStateOf(0) }
     val mode = sheetMode(state, setup)
     val driving = mode == SheetMode.Drive || mode == SheetMode.Arrived || mode == SheetMode.Hold
 
+    // Drive and teleport start collapsed, to show the map; the other modes start open.
+    LaunchedEffect(mode) { onExpandedChange(mode != SheetMode.Drive && mode != SheetMode.Hold) }
+
     BoxWithConstraints(Modifier.fillMaxSize()) {
-        val maxSheet = maxHeight * when {
-            driving && expanded -> 0.85f
-            mode == SheetMode.Hold -> 0.6f
-            else -> 0.7f
-        }
-        map(with(density) { topPx.toDp() }, with(density) { sheetPx.toDp() })
+        val sheet = rememberSheetState()
+        val gap = with(density) { 8.dp.toPx() }
+        sheet.maxPx = (constraints.maxHeight - topPx - gap).coerceAtLeast(0f)
+        sheet.minPeekPx = with(density) { 132.dp.toPx() }
+        sheet.usesMeasuredPeek = mode == SheetMode.Drive || mode == SheetMode.Hold
+        sheet.insetsPx = WindowInsets.navigationBars.getBottom(density)
+        sheet.peekPaddingPx = with(density) { 12.dp.roundToPx() }
+        sheet.Follow(expanded, onExpandedChange)
+
+        map(with(density) { topPx.toDp() }, with(density) { sheet.settledPx.toDp() })
 
         // Top: fast-forward banner, mock state pill, follow-car toggle.
         Column(Modifier.fillMaxWidth().align(Alignment.TopStart).onSizeChanged { topPx = it.height }) {
@@ -153,109 +175,216 @@ fun MainLayout(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
-                .heightIn(max = maxSheet)
-                .onSizeChanged { sheetPx = it.height },
+                .then(
+                    if (sheet.heightPx >= 0f) Modifier.height(with(density) { sheet.heightPx.toDp() })
+                    else Modifier.heightIn(max = with(density) { sheet.maxPx.toDp() }),
+                )
+                .nestedScroll(sheet.nestedScroll),
         ) {
             Column(Modifier.windowInsetsPadding(WindowInsets.navigationBars)) {
-                SheetHeader(
-                    canExpand = mode == SheetMode.Drive,
-                    expanded = expanded,
-                    onExpandedChange = onExpandedChange,
+                SheetHandle(
+                    Modifier
+                        .onSizeChanged { sheet.handlePx = it.height }
+                        .semantics { contentDescription = if (sheet.isOpen) "Collapse the panel" else "Expand the panel" }
+                        .clickable { sheet.toggle() }
+                        .draggable(
+                            state = sheet.dragState,
+                            orientation = Orientation.Vertical,
+                            onDragStopped = { v -> sheet.settle(v) },
+                        ),
                 )
-                when (mode) {
-                    SheetMode.Drive -> DriveSheetBody(state, settings, setup, readBack, actions, expanded, onExpandedChange)
-                    SheetMode.Arrived -> SheetScroll { ArrivedContent(state) }
-                    SheetMode.Hold -> SheetScroll {
-                        HoldContent(state, settings, readBack, actions::changeSettings, actions::trigger, actions::endScenario)
-                    }
-                    SheetMode.Setup -> SheetScroll {
-                        SetupContent(setup, actions::openDeveloperOptions, actions::requestLocationPermission, actions::requestNotifications)
-                    }
-                    SheetMode.Takeover -> SheetScroll {
-                        TakeoverContent(state.fix?.distanceDoneMeters, actions::openDeveloperOptions)
-                    }
-                    SheetMode.Plan -> SheetScroll {
-                        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                            LastDriveProblem(state)
-                            if (!setup.notificationsAllowed) NotificationsBanner(actions::requestNotifications)
-                            PlanSheetContent(input, planUi, route, actions)
+                // Fills the sheet once its height is set, so the bottom bar stays at the bottom.
+                Box(Modifier.weight(1f, fill = sheet.heightPx >= 0f)) {
+                    Column(
+                        Modifier
+                            .verticalScroll(sheet.scroll)
+                            .onSizeChanged { sheet.contentPx = it.height }
+                            .padding(start = 16.dp, end = 16.dp, bottom = 12.dp),
+                    ) {
+                        val peek = Modifier.onSizeChanged { sheet.peekContentPx = it.height }
+                        when (mode) {
+                            SheetMode.Drive -> {
+                                Box(peek) { DrivePeek(state) }
+                                DriveTabsSection(state, settings, setup, readBack, actions)
+                            }
+                            SheetMode.Hold -> {
+                                HoldHeader(state, peek)
+                                Spacer(Modifier.height(12.dp))
+                                HoldBody(state, settings, readBack, actions::changeSettings, actions::trigger, actions::endScenario)
+                            }
+                            SheetMode.Arrived -> ArrivedContent(state)
+                            SheetMode.Setup ->
+                                SetupContent(setup, actions::openDeveloperOptions, actions::requestLocationPermission, actions::requestNotifications)
+                            SheetMode.Takeover -> TakeoverContent(state.fix?.distanceDoneMeters, actions::openDeveloperOptions)
+                            SheetMode.Plan -> Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                                LastDriveProblem(state)
+                                if (!setup.notificationsAllowed) NotificationsBanner(actions::requestNotifications)
+                                PlanSheetContent(input, planUi, route, actions)
+                            }
                         }
                     }
                 }
-                BottomBar(mode, state, setup, route != null && !planUi.busy, actions)
+                Box(Modifier.onSizeChanged { sheet.bottomBarPx = it.height }) {
+                    BottomBar(mode, state, setup, route != null && !planUi.busy, actions)
+                }
             }
         }
     }
 }
 
 @Composable
-private fun SheetHeader(canExpand: Boolean, expanded: Boolean, onExpandedChange: (Boolean) -> Unit) {
-    if (!canExpand) {
-        SheetHandle()
-        return
-    }
-    var drag by remember { mutableStateOf(0f) }
-    SheetHandle(
-        Modifier
-            .semantics { contentDescription = if (expanded) "Collapse the drive controls" else "Expand the drive controls" }
-            .clickable { onExpandedChange(!expanded) }
-            .pointerInput(expanded) {
-                detectVerticalDragGestures(
-                    onDragStart = { drag = 0f },
-                    onDragEnd = {
-                        if (drag < -40f && !expanded) onExpandedChange(true)
-                        if (drag > 40f && expanded) onExpandedChange(false)
-                    },
-                ) { _, dy -> drag += dy }
-            },
-    )
-}
-
-/** Scrolling sheet content with the standard padding. */
-@Composable
-private fun androidx.compose.foundation.layout.ColumnScope.SheetScroll(content: @Composable () -> Unit) {
-    Box(
-        Modifier
-            .weight(1f, fill = false)
-            .verticalScroll(rememberScrollState())
-            .padding(start = 16.dp, end = 16.dp, bottom = 12.dp),
-    ) { content() }
-}
-
-@Composable
-private fun androidx.compose.foundation.layout.ColumnScope.DriveSheetBody(
-    state: SimState,
-    settings: DriveSettings,
-    setup: SetupStatus,
-    readBack: ReadBack?,
-    actions: ScreenActions,
-    expanded: Boolean,
-    onExpandedChange: (Boolean) -> Unit,
-) {
-    if (!expanded) {
-        Box(
-            Modifier
-                .clickable { onExpandedChange(true) }
-                .padding(start = 16.dp, end = 16.dp, bottom = 12.dp),
-        ) { DrivePeek(state) }
-        return
-    }
+private fun DriveTabsSection(state: SimState, settings: DriveSettings, setup: SetupStatus, readBack: ReadBack?, actions: ScreenActions) {
     var tab by rememberSaveable { mutableStateOf(DriveTab.Drive) }
+    Spacer(Modifier.height(12.dp))
     DriveTabs(tab, scenarioActive = state.scenario != null) { tab = it }
-    SheetScroll {
-        Column(Modifier.padding(top = 12.dp)) {
-            when (tab) {
-                DriveTab.Drive -> DriveTabContent(state, settings, actions::changeSettings)
-                DriveTab.Test -> TestTabContent(state, settings, actions::changeSettings, actions::trigger, actions::endScenario)
-                DriveTab.Status -> StatusTabContent(
-                    state,
-                    ProviderStatus(setup.mockAppSelected, setup.hasLocationPermission),
-                    readBack,
-                )
+    Column(Modifier.padding(top = 12.dp)) {
+        when (tab) {
+            DriveTab.Drive -> DriveTabContent(state, settings, actions::changeSettings)
+            DriveTab.Test -> TestTabContent(state, settings, actions::changeSettings, actions::trigger, actions::endScenario)
+            DriveTab.Status -> StatusTabContent(
+                state,
+                ProviderStatus(setup.mockAppSelected, setup.hasLocationPermission),
+                readBack,
+            )
+        }
+    }
+}
+
+/**
+ * A bottom sheet that follows the finger: drag the handle, or scroll its content, to move it
+ * between collapsed (a peek of the content) and open (all of it, up to the space below the top
+ * overlays). On release it snaps to the nearer one, or the one a fling points to.
+ */
+@Stable
+private class SheetState(private val scope: CoroutineScope) {
+    val scroll = ScrollState(0)
+    var maxPx by mutableFloatStateOf(0f)
+    var minPeekPx by mutableFloatStateOf(0f)
+    var usesMeasuredPeek by mutableStateOf(false)
+    var handlePx by mutableIntStateOf(0)
+    var contentPx by mutableIntStateOf(0)
+    var peekContentPx by mutableIntStateOf(0)
+    var bottomBarPx by mutableIntStateOf(0)
+    var insetsPx by mutableIntStateOf(0)
+    var peekPaddingPx by mutableIntStateOf(0)
+
+    /** Current height; -1 until the content has been measured. */
+    var heightPx by mutableFloatStateOf(-1f)
+    /** Height the map pads for: changes only when the sheet comes to rest, not on every frame of a drag. */
+    var settledPx by mutableFloatStateOf(0f)
+    var isOpen by mutableStateOf(false)
+        private set
+    private var onOpenChange: (Boolean) -> Unit = {}
+    private var animation: Job? = null
+
+    /** Tall enough for all the content, but never past the top overlays. */
+    val openPx: Float get() = (handlePx + contentPx + bottomBarPx + insetsPx).toFloat().coerceAtMost(maxPx)
+
+    val collapsedPx: Float
+        get() {
+            // The drive and teleport peeks show their summary; elsewhere the title and a little more.
+            val peek = if (usesMeasuredPeek && peekContentPx > 0) (peekContentPx + peekPaddingPx).toFloat() else minPeekPx
+            return (handlePx + peek + bottomBarPx + insetsPx).coerceAtMost(openPx)
+        }
+
+    private val measured get() = contentPx > 0 && handlePx > 0
+
+    val dragState = DraggableState { delta -> dragBy(delta) }
+
+    /** Moves the sheet by a finger movement of [delta] (positive = down). Returns what it used. */
+    fun dragBy(delta: Float): Float {
+        if (!measured) return 0f
+        animation?.cancel()
+        val from = if (heightPx < 0f) target() else heightPx
+        val to = (from - delta).coerceIn(collapsedPx, openPx)
+        heightPx = to
+        return from - to
+    }
+
+    private fun target() = if (isOpen) openPx else collapsedPx
+
+    fun toggle() = animateTo(!isOpen)
+
+    fun settle(velocity: Float) {
+        val open = when {
+            velocity < -FLING_PX_S -> true
+            velocity > FLING_PX_S -> false
+            else -> heightPx - collapsedPx > (openPx - collapsedPx) / 2
+        }
+        animateTo(open)
+    }
+
+    fun animateTo(open: Boolean) {
+        val changed = open != isOpen
+        isOpen = open
+        if (changed) onOpenChange(open)
+        if (!measured) return
+        val to = target()
+        animation?.cancel()
+        animation = scope.launch {
+            if (!open) launch { scroll.animateScrollTo(0) }
+            val from = if (heightPx < 0f) to else heightPx
+            animate(from, to, animationSpec = spring(stiffness = Spring.StiffnessMediumLow)) { v, _ -> heightPx = v }
+            settledPx = to
+        }
+    }
+
+    /** Keeps the sheet on its anchor as the content changes, and follows [expanded] from outside. */
+    @Composable
+    fun Follow(expanded: Boolean, onExpandedChange: (Boolean) -> Unit) {
+        onOpenChange = onExpandedChange
+        LaunchedEffect(expanded) { if (expanded != isOpen) animateTo(expanded) }
+        val anchor = target()
+        LaunchedEffect(anchor, measured) {
+            if (!measured) return@LaunchedEffect
+            if (heightPx < 0f || animation?.isActive != true) {
+                heightPx = anchor
+                settledPx = anchor
             }
         }
     }
-    Box(Modifier.padding(horizontal = 16.dp)) { DriveProgress(state) }
+
+    val nestedScroll = object : NestedScrollConnection {
+        override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+            // Finger up: open the sheet before the content scrolls.
+            if (source == NestedScrollSource.UserInput && available.y < 0f && heightPx in 0f..(openPx - 0.5f)) {
+                return Offset(0f, -dragBy(available.y))
+            }
+            return Offset.Zero
+        }
+
+        override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
+            // Finger down with the content already at its top: close the sheet.
+            if (source == NestedScrollSource.UserInput && available.y > 0f) {
+                return Offset(0f, -dragBy(available.y))
+            }
+            return Offset.Zero
+        }
+
+        override suspend fun onPreFling(available: Velocity): Velocity {
+            val between = heightPx > collapsedPx + 0.5f && heightPx < openPx - 0.5f
+            if (between) {
+                settle(available.y)
+                return available
+            }
+            return Velocity.Zero
+        }
+
+        override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity {
+            if (heightPx in 0f..(openPx - 0.5f) && heightPx > collapsedPx + 0.5f) settle(available.y)
+            return Velocity.Zero
+        }
+    }
+
+    private companion object {
+        const val FLING_PX_S = 1200f
+    }
+}
+
+@Composable
+private fun rememberSheetState(): SheetState {
+    val scope = rememberCoroutineScope()
+    return remember { SheetState(scope) }
 }
 
 @Composable

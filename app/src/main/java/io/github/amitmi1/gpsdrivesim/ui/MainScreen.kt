@@ -84,8 +84,8 @@ fun MainScreen() {
     }
 
     val running = state.phase == SimPhase.Running || state.phase == SimPhase.Arrived || state.phase == SimPhase.Holding
-    LaunchedEffect(running) { if (!running) expanded = false }
-    BackHandler(enabled = expanded) { expanded = false }
+    // Back collapses the open drive or teleport panel; elsewhere it leaves the app as usual.
+    BackHandler(enabled = expanded && running) { expanded = false }
 
     val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { _ ->
         setup = readSetup(context)

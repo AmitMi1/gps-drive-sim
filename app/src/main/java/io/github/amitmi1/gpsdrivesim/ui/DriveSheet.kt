@@ -159,18 +159,16 @@ fun DriveTabContent(state: SimState, settings: DriveSettings, onChange: Settings
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Metric("Speed now", String.format(Locale.US, "%.0f", (state.fix?.speedMps ?: 0.0) * 3.6), "km/h", big = true)
-                if (state.timeMultiplier > 1) WarpTag(state.timeMultiplier)
-            }
-            Column(horizontalAlignment = Alignment.End) {
                 TitleWithInfo(
-                    "Target",
+                    "Target speed",
                     "The speed the car tries to drive at. It speeds up and slows down gradually, like a normal " +
                         "driver (0 to 100 km/h in about 14 seconds), slows for sharp bends if that option is on, and " +
                         "stops smoothly at the destination. 0 makes the car stop and wait.",
                     bold = false,
-                    style = MaterialTheme.typography.labelMedium,
+                    style = MaterialTheme.typography.titleSmall,
                 )
+            }
+            Column(horizontalAlignment = Alignment.End) {
                 ValueStepper(
                     value = String.format(Locale.US, "%.0f", settings.targetSpeedKmh),
                     unit = "km/h",
@@ -539,11 +537,9 @@ fun ReadBackCard(readBack: ReadBack?) {
 
 /** Teleported: the phone stands still at one spot. */
 @Composable
-fun HoldContent(state: SimState, settings: DriveSettings, readBack: ReadBack?, onChange: SettingsChange,
-                onTrigger: (Scenario) -> Unit, onEndScenario: () -> Unit) {
+fun HoldHeader(state: SimState, modifier: Modifier = Modifier) {
     val fix = state.fix
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Column {
+        Column(modifier) {
             TitleWithInfo(
                 "Teleported",
                 "The phone reports this one spot, standing still (speed 0), until you press Stop. Tap the map, " +
@@ -562,6 +558,13 @@ fun HoldContent(state: SimState, settings: DriveSettings, readBack: ReadBack?, o
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
+}
+
+/** Teleported: settings and checks below the header. */
+@Composable
+fun HoldBody(state: SimState, settings: DriveSettings, readBack: ReadBack?, onChange: SettingsChange,
+             onTrigger: (Scenario) -> Unit, onEndScenario: () -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         OutputSettings(settings, onChange)
         HorizontalDivider()
         TestTabContent(state, settings, onChange, onTrigger, onEndScenario)

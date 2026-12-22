@@ -20,14 +20,17 @@ nothing to hide that.
 
 ## The screen
 
-One screen: a full-screen map with one bottom sheet that changes with the drive.
+One screen: a full-screen map with one bottom sheet that changes with the drive. The sheet is a drawer:
+it follows the finger, from the handle or from anywhere in its content (pull down at the top of the
+content to close it, push up to open it), and snaps open or collapsed when you let go. Tapping the
+handle also toggles it.
 
 - **Setup** (until the app is the mock location app and has location permission): a checklist with one
   button per missing step. *Start drive* stays disabled.
 - **Plan:** search, start and destination, *Connect them* (*Route by road* or *Straight line*), or
   *Import a GPX file instead*. Once there is a route, *Route ready* shows its length and *Clear*.
-- **Drive:** collapsed, it shows speed now, distance left, time to arrive and progress. Tap or drag the
-  handle up for three tabs: **Drive** (target speed, bends, fast-forward, update rate, accuracy),
+- **Drive:** collapsed, it shows speed now, distance left, time to arrive and progress. Drag it up for
+  three tabs: **Drive** (target speed, bends, fast-forward, update rate, accuracy),
   **Test** (GPS noise and scenarios) and **Status** (everything published, where it goes, and what other
   apps see). Pause, Stop and Restart stay pinned at the bottom. Back collapses the sheet.
 - **Arrived:** totals, *Drive again* and *Stop*. Stop goes back to Plan and keeps the route.
