@@ -20,7 +20,8 @@ nothing to hide that.
 
 ## The screen
 
-One screen: a full-screen map with one bottom sheet that changes with the drive. The sheet is a drawer:
+One screen: a full-screen map with one bottom sheet that changes with the drive. The car is a purple navigation puck
+whose arrow points where it drives. The sheet is a drawer:
 it follows the finger, from the handle or from anywhere in its content (pull down at the top of the
 content to close it, push up to open it), and snaps open or collapsed when you let go. Fully open it takes at most 70% of the screen, so part of the
 map always stays in view; longer content scrolls inside it. The round button at the top right picks the look: system default,
@@ -32,7 +33,7 @@ handle also toggles it.
 - **Plan:** search, start and destination, *Connect them* (*Route by road* or *Straight line*), or
   *Import a GPX file instead*. Once there is a route, *Route ready* shows its length and *Clear*.
 - **Drive:** collapsed, it shows speed now, distance left, time to arrive and progress. Drag it up for
-  three tabs: **Drive** (target speed, bends, fast-forward, update rate, accuracy),
+  three tabs: **Drive** (target speed, acceleration, bends, fast-forward, update rate, accuracy),
   **Test** (GPS noise and scenarios) and **Status** (everything published, where it goes, and what other
   apps see). Pause, Stop and Restart stay pinned at the bottom. Back collapses the sheet.
 - **Arrived:** totals, *Drive again* and *Stop*. Stop goes back to Plan and keeps the route.
@@ -108,12 +109,16 @@ The notification shows the coordinates and has a Stop button.
 
 All of these apply while driving; the service picks them up on its next update.
 
-- **Start drive, Pause/Resume, Stop, Restart (↺).** Paused, the car stands still at its position and fixes
+- **Start drive, Pause/Resume, Stop, Restart.** Paused, the car stands still at its position and fixes
   keep coming (speed 0), like a real receiver. Restart drives the route again from the start. The
   notification shows speed and distance left (title), what is happening (text), and Pause/Resume and Stop
   buttons.
-- **Target speed:** −5 / +5 buttons and a slider, 0–250 km/h. The car accelerates and brakes at about
-  2 m/s² toward it and stops smoothly at the destination.
+- **Target speed:** −5 / +5 buttons and a slider, 0–250 km/h. The car speeds up or brakes toward it and
+  stops smoothly at the destination.
+- **Acceleration:** *Normal* (default; 2 m/s², 0–100 km/h in about 15 s), *Quick* (4 m/s², about 8 s,
+  firmer braking) or *Instant* (the speed jumps to the target, and drops at once for bends and at the
+  destination; for testing, not realistic). Normal and Quick ease off over the last ~10 km/h below the
+  target; braking never eases off, so the car still stops before bends and at the destination.
 - **Slow down for bends** (on by default): the speed is capped where the route bends, so the sideways
   acceleration stays under 2.5 m/s²; the car brakes before the bend.
 - **Fast-forward** (time multiplier) 1×, 2×, 5×, 10× (default 1×, never saved). Above 1× a banner is shown: the car

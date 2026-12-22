@@ -1,6 +1,7 @@
 package io.github.amitmi1.gpsdrivesim.route
 
 import android.content.Context
+import io.github.amitmi1.gpsdrivesim.core.Acceleration
 import io.github.amitmi1.gpsdrivesim.core.NominatimGeocoder
 import io.github.amitmi1.gpsdrivesim.core.OsrmRouter
 import io.github.amitmi1.gpsdrivesim.service.DriveSettings
@@ -45,6 +46,7 @@ class AppSettings(context: Context) {
         accuracyMeters = prefs.getFloat(KEY_ACCURACY, 5f),
         slowInCurves = prefs.getBoolean(KEY_CURVES, true),
         noiseMeters = prefs.getFloat(KEY_NOISE, 0f),
+        acceleration = Acceleration.entries.firstOrNull { it.name == prefs.getString(KEY_ACCEL, null) } ?: Acceleration.Normal,
     )
 
     fun saveDriveSettings(s: DriveSettings) {
@@ -54,6 +56,7 @@ class AppSettings(context: Context) {
             .putFloat(KEY_ACCURACY, s.accuracyMeters)
             .putBoolean(KEY_CURVES, s.slowInCurves)
             .putFloat(KEY_NOISE, s.noiseMeters)
+            .putString(KEY_ACCEL, s.acceleration.name)
             .apply()
     }
 
@@ -65,6 +68,7 @@ class AppSettings(context: Context) {
         const val KEY_ACCURACY = "accuracy_m"
         const val KEY_CURVES = "slow_in_curves"
         const val KEY_NOISE = "noise_m"
+        const val KEY_ACCEL = "acceleration"
         val OLD_ZONE_KEYS = listOf("zone_start_m", "zone_end_m", "zone_limit_kmh")
         const val KEY_OSRM = "osrm_base_url"
         const val KEY_START = "last_start"

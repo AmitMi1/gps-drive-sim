@@ -29,8 +29,6 @@ data class SimColors(
     val warp: Color,
     val onWarp: Color,
     val route: Color,
-    val car: Color,
-    val onCar: Color,
     val start: Color,
     val destination: Color,
 )
@@ -45,8 +43,6 @@ private val LightSim = SimColors(
     warp = Color(0xFF9E005A),
     onWarp = Color(0xFFFFFFFF),
     route = Color(0xFF2160D4),
-    car = Color(0xFF11171C),
-    onCar = Color(0xFFFFFFFF),
     start = Color(0xFF177048),
     destination = Color(0xFFBC2C50),
 )
@@ -61,8 +57,6 @@ private val DarkSim = SimColors(
     warp = Color(0xFFFF93C8),
     onWarp = Color(0xFF4A0028),
     route = Color(0xFF74A9FF),
-    car = Color(0xFFFFFFFF),
-    onCar = Color(0xFF11171C),
     start = Color(0xFF62D29A),
     destination = Color(0xFFFF8FA4),
 )

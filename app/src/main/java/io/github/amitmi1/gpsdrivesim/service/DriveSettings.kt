@@ -1,5 +1,6 @@
 package io.github.amitmi1.gpsdrivesim.service
 
+import io.github.amitmi1.gpsdrivesim.core.Acceleration
 import io.github.amitmi1.gpsdrivesim.core.Scenario
 
 /** Settings the running drive picks up on its next tick. */
@@ -8,6 +9,8 @@ data class DriveSettings(
     val updateHz: Int = 1,
     val accuracyMeters: Float = 5f,
     val slowInCurves: Boolean = true,
+    /** How quickly the car reaches a new target speed. */
+    val acceleration: Acceleration = Acceleration.Normal,
     /** Simulated time per real second. 1 = real time. Not saved: every launch starts at real time. */
     val timeMultiplier: Int = 1,
     /** Everyday GPS position error, standard deviation per axis in metres. 0 = off (default). */

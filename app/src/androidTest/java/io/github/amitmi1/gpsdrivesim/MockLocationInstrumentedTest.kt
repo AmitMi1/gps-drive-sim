@@ -21,6 +21,7 @@ import com.google.android.gms.location.LocationRequest
 import com.google.android.gms.location.LocationResult
 import com.google.android.gms.location.LocationServices
 import com.google.android.gms.location.Priority
+import io.github.amitmi1.gpsdrivesim.core.Acceleration
 import io.github.amitmi1.gpsdrivesim.core.Geo
 import io.github.amitmi1.gpsdrivesim.core.GeoPoint
 import io.github.amitmi1.gpsdrivesim.core.GpxParser
@@ -252,6 +253,24 @@ class MockLocationInstrumentedTest {
         }
         assertEquals(20 / 3.6, fixes.last().speed.toDouble(), 0.3)
         assertEquals(20.0, SimRepository.state.value.targetSpeedKmh, 0.01)
+    }
+
+    @Test
+    fun instantAccelerationJumpsToTheTargetSpeed() {
+        setMockLocationApp(allowed = true)
+        SimControls.update { it.copy(acceleration = Acceleration.Instant, targetSpeedKmh = 80.0, slowInCurves = false) }
+        startDrive()
+        val fast = collectPlatformFixes(LocationManager.GPS_PROVIDER, durationMs = 3_500)
+        val moving = fast.filter { it.speed > 0f }
+        assertTrue("too few moving fixes: ${moving.size}", moving.size >= 2)
+        // The first fix after the start is already at the target: no build-up.
+        assertEquals(80 / 3.6, moving.first().speed.toDouble(), 0.05)
+
+        SimControls.update { it.copy(targetSpeedKmh = 30.0) }
+        SystemClock.sleep(1_200)
+        val slow = collectPlatformFixes(LocationManager.GPS_PROVIDER, durationMs = 2_500)
+        assertTrue("too few fixes: ${slow.size}", slow.isNotEmpty())
+        slow.forEach { assertEquals(30 / 3.6, it.speed.toDouble(), 0.05) }
     }
 
     @Test

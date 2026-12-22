@@ -8,15 +8,36 @@ import kotlin.math.sqrt
  * Limits for the speed profile.
  * @param maxAcceleration speed gain limit in m/s² (about 2 m/s² is a gentle start from standstill).
  * @param maxDeceleration speed loss limit in m/s² for normal braking, including the stop at the destination.
+ * @param easeBandMps within this many m/s below the target, acceleration eases off, like a driver
+ *   lifting off the pedal, down to [MIN_EASE] of the limit. 0 = full acceleration up to the target.
+ *   Braking never eases off: it is what guarantees stopping before bends and at the destination.
  */
 data class SpeedLimits(
     val maxAcceleration: Double = 2.0,
     val maxDeceleration: Double = 2.0,
+    val easeBandMps: Double = 0.0,
 ) {
     init {
-        require(maxAcceleration > 0 && maxDeceleration > 0)
+        require(maxAcceleration > 0 && maxDeceleration > 0 && easeBandMps >= 0)
+    }
+
+    companion object {
+        const val MIN_EASE = 0.35
     }
 }
+
+/** How quickly the car reaches a new target speed. */
+enum class Acceleration(val label: String, val limits: SpeedLimits) {
+    /** The speed jumps to the target (and brakes) at once: for tests, not realistic. */
+    Instant("Instant", SpeedLimits(INSTANT_MPS2, INSTANT_MPS2)),
+    /** An everyday driver: 0 to 100 km/h in about 15 s. */
+    Normal("Normal", SpeedLimits(2.0, 2.0, easeBandMps = 3.0)),
+    /** A brisk driver: 0 to 100 km/h in about 8 s, and firmer braking. */
+    Quick("Quick", SpeedLimits(4.0, 4.0, easeBandMps = 3.0)),
+}
+
+/** Large but finite, so braking and bend look-ahead stay well-defined; reached in a fraction of a second. */
+private const val INSTANT_MPS2 = 1000.0
 
 /**
  * Moves the current speed toward a target without exceeding the acceleration limits, and brakes
@@ -40,7 +61,12 @@ class SpeedProfile(private val limits: SpeedLimits = SpeedLimits()) {
         val target = max(0.0, targetSpeed)
         // Follow the target within the acceleration and deceleration limits.
         val following = if (target > currentSpeed) {
-            min(target, currentSpeed + limits.maxAcceleration * dtSeconds)
+            val ease = if (limits.easeBandMps > 0) {
+                ((target - currentSpeed) / limits.easeBandMps).coerceIn(SpeedLimits.MIN_EASE, 1.0)
+            } else {
+                1.0
+            }
+            min(target, currentSpeed + limits.maxAcceleration * ease * dtSeconds)
         } else {
             max(target, currentSpeed - limits.maxDeceleration * dtSeconds)
         }

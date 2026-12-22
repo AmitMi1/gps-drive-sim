@@ -218,7 +218,8 @@ private const val SRC_ROUTE = "route"
 private const val SRC_START = "start"
 private const val SRC_DEST = "dest"
 private const val SRC_CAR = "car"
-private const val IMG_CAR = "car-arrow"
+private const val IMG_CAR = "car-puck"
+private const val PUCK_COLOR = 0xFF5A3FB5.toInt()
 private const val PROP_BEARING = "bearing"
 private val EMPTY: FeatureCollection = FeatureCollection.fromFeatures(emptyList<Feature>())
 
@@ -246,7 +247,7 @@ private fun addRouteLayers(st: Style, colors: SimColors, density: Float) {
     )
     st.addLayer(endpointLayer("start-dot", SRC_START, colors.start.toArgb()))
     st.addLayer(endpointLayer("dest-dot", SRC_DEST, colors.destination.toArgb()))
-    st.addImage(IMG_CAR, carArrow(colors.car.toArgb(), colors.onCar.toArgb(), density))
+    st.addImage(IMG_CAR, carPuck(density))
     st.addLayer(
         SymbolLayer("car-arrow", SRC_CAR).withProperties(
             PropertyFactory.iconImage(IMG_CAR),
@@ -270,25 +271,35 @@ private fun endpointLayer(id: String, source: String, color: Int) =
     )
 
 /** A navigation arrow pointing up (north); the layer rotates it to the car's bearing. */
-private fun carArrow(fill: Int, outline: Int, density: Float): Bitmap {
-    val size = (34 * density).toInt()
-    val s = size.toFloat()
+/**
+ * The car on the map: a navigation puck, a purple disc with a white rim and a white arrow that
+ * points where it drives, over a soft shadow. Its colours are fixed, not themed: the map is light
+ * in both themes, and purple is the app's colour for "simulated location".
+ */
+private fun carPuck(density: Float): Bitmap {
+    val size = (40 * density).toInt()
+    val c = size / 2f
     val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
     val canvas = Canvas(bmp)
-    val path = Path().apply {
-        moveTo(s * 0.5f, s * 0.08f)
-        lineTo(s * 0.86f, s * 0.9f)
-        lineTo(s * 0.5f, s * 0.7f)
-        lineTo(s * 0.14f, s * 0.9f)
+    val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+    val rim = 15 * density
+    // Shadow: a slightly larger, faint dark disc.
+    paint.color = 0x40000000
+    canvas.drawCircle(c, c + 1 * density, rim + 2.5f * density, paint)
+    paint.color = android.graphics.Color.WHITE
+    canvas.drawCircle(c, c, rim, paint)
+    paint.color = PUCK_COLOR
+    canvas.drawCircle(c, c, rim - 3 * density, paint)
+    // Arrow, pointing up (north); the layer rotates it to the bearing.
+    val a = 8.5f * density
+    val arrow = Path().apply {
+        moveTo(c, c - a)
+        lineTo(c + a * 0.72f, c + a * 0.78f)
+        lineTo(c, c + a * 0.38f)
+        lineTo(c - a * 0.72f, c + a * 0.78f)
         close()
     }
-    val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { strokeJoin = Paint.Join.ROUND }
-    paint.style = Paint.Style.STROKE
-    paint.strokeWidth = 3.5f * density
-    paint.color = outline
-    canvas.drawPath(path, paint)
-    paint.style = Paint.Style.FILL
-    paint.color = fill
-    canvas.drawPath(path, paint)
+    paint.color = android.graphics.Color.WHITE
+    canvas.drawPath(arrow, paint)
     return bmp
 }

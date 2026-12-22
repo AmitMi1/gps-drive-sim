@@ -36,6 +36,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import io.github.amitmi1.gpsdrivesim.core.Acceleration
 import io.github.amitmi1.gpsdrivesim.core.Scenario
 import io.github.amitmi1.gpsdrivesim.service.DriveSettings
 import io.github.amitmi1.gpsdrivesim.service.FusedStatus
@@ -160,7 +161,7 @@ fun DriveTabContent(state: SimState, settings: DriveSettings, onChange: Settings
         TitleWithInfo(
                     "Target speed",
                     "The speed the car tries to drive at. It speeds up and slows down gradually, like a normal " +
-                        "driver (0 to 100 km/h in about 14 seconds), slows for sharp bends if that option is on, and " +
+                        "driver (how quickly is set under Acceleration), slows for sharp bends if that option is on, and " +
                         "stops smoothly at the destination. 0 makes the car stop and wait.",
                     bold = false,
                     style = MaterialTheme.typography.titleSmall,
@@ -179,6 +180,30 @@ fun DriveTabContent(state: SimState, settings: DriveSettings, onChange: Settings
             onValueChange = { v -> onChange { it.copy(targetSpeedKmh = v.roundToInt().toDouble()) } },
             valueRange = 0f..DriveSettings.MAX_SPEED_KMH.toFloat(),
         )
+
+        TitleWithInfo(
+            "Acceleration",
+            "How quickly the car reaches a new target speed, and brakes to a lower one.\n" +
+                "• Normal: an everyday driver, 0 to 100 km/h in about 15 seconds. It eases off as it nears " +
+                "the target, like a driver lifting off the pedal.\n" +
+                "• Quick: a brisk driver, 0 to 100 km/h in about 8 seconds, with firmer braking.\n" +
+                "• Instant: the speed jumps to the target at once, and drops at once for bends and at the " +
+                "destination. Not realistic, but useful to test how an app reacts to a sudden speed change. " +
+                "The position still moves smoothly.",
+            bold = false,
+            style = MaterialTheme.typography.titleSmall,
+        )
+        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+            val modes = listOf(Acceleration.Normal, Acceleration.Quick, Acceleration.Instant)
+            modes.forEachIndexed { i, mode ->
+                SegmentedButton(
+                    selected = settings.acceleration == mode,
+                    onClick = { onChange { it.copy(acceleration = mode) } },
+                    shape = SegmentedButtonDefaults.itemShape(i, modes.size),
+                    label = { Text(mode.label) },
+                )
+            }
+        }
 
         TitleWithInfo(
                     "Slow down for bends",

@@ -24,14 +24,20 @@ data class SimFix(
 class Simulator(
     val route: Route,
     targetSpeedKmh: Double,
-    private val limits: SpeedLimits = SpeedLimits(),
+    limits: SpeedLimits = SpeedLimits(),
     /** Used when the route has no altitude of its own. */
     private val defaultAltitude: Double = 30.0,
     slowInCurves: Boolean = false,
     /** Sideways acceleration (m/s²) considered comfortable in bends. */
     private val lateralAccel: Double = 2.5,
 ) {
-    private val profile = SpeedProfile(limits)
+    /** Acceleration and braking limits; can change while driving. */
+    var limits: SpeedLimits = limits
+        set(value) {
+            field = value
+            profile = SpeedProfile(value)
+        }
+    private var profile = SpeedProfile(limits)
     private var curves: CurveSpeedLimits? = null
 
     var targetSpeedKmh: Double = targetSpeedKmh

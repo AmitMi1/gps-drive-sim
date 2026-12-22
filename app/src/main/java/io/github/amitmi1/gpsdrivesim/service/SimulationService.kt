@@ -127,7 +127,7 @@ class SimulationService : Service() {
 
         val initial = SimControls.settings.value
         SimControls.resetPlayback()
-        var simulator = Simulator(planned.route, initial.targetSpeedKmh, slowInCurves = initial.slowInCurves)
+        var simulator = Simulator(planned.route, initial.targetSpeedKmh, initial.acceleration.limits, slowInCurves = initial.slowInCurves)
         var restartSeen = SimControls.restartRequests.value
         // Requests made before this drive started do not apply to it.
         var scenarioSeen = SimControls.scenarioRequests.value.id
@@ -168,7 +168,7 @@ class SimulationService : Service() {
 
                 if (SimControls.restartRequests.value != restartSeen) {
                     restartSeen = SimControls.restartRequests.value
-                    simulator = Simulator(planned.route, settings.targetSpeedKmh, slowInCurves = settings.slowInCurves)
+                    simulator = Simulator(planned.route, settings.targetSpeedKmh, settings.acceleration.limits, slowInCurves = settings.slowInCurves)
                     SimControls.setPaused(false)
                     wasPaused = false
                     tick = 0
@@ -182,6 +182,7 @@ class SimulationService : Service() {
                 }
                 simulator.targetSpeedKmh = settings.targetSpeedKmh
                 simulator.slowInCurves = settings.slowInCurves
+                if (simulator.limits != settings.acceleration.limits) simulator.limits = settings.acceleration.limits
 
                 val paused = SimControls.paused.value
                 if (paused && !wasPaused) simulator.stopInstantly()
