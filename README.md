@@ -16,7 +16,7 @@ nothing to hide that.
 | 3 | OSRM routing, GPX import | done: tests pass on a Galaxy S24 Ultra (Android 16), including a real OSRM request; road route planned, saved across restart and driven from the app screen |
 | 4 | Map UI, place search and speed controls | built: 12 device tests pass on a Galaxy S24 Ultra (Android 16), including live speed change, pause, restart, 5 Hz, and curve slowing at 10×; map, route and car-follow checked on screen, and another app (a speed-camera app) followed the drive. Place search, map taps and road routing from them checked by hand on the phone (Hebrew locale) |
 | 5 | GPS noise and test scenarios | built: device tests pass on a Galaxy S24 Ultra (Android 16), including each scenario. An average-speed zone was built and then removed to keep the app simple: apps that warn about average-speed zones measure them themselves |
-| 6 | Redesign (one map screen with a bottom sheet, from a Claude Design handoff) | built: the debug APK and the device tests compile; screens rendered off-device and compared with the design; on-phone checks still to do |
+| 6 | Redesign (one map screen with a bottom sheet, from a Claude Design handoff) | built: all 18 device tests pass on a Galaxy S24 Ultra (Android 16), including teleport. On the phone: the plan, drive and teleport sheets open and close by dragging or flicking the handle or the content, the car arrow and the info panels checked by hand |
 
 ## The screen
 
