@@ -242,7 +242,7 @@ fun MainLayout(
                     }
                 }
                 Box(Modifier.onSizeChanged { sheet.bottomBarPx = it.height }) {
-                    BottomBar(mode, state, setup, route != null && !planUi.busy, actions)
+                    BottomBar(mode, state, settings, setup, route != null && !planUi.busy, actions)
                 }
             }
         }
@@ -452,7 +452,7 @@ private fun rememberSheetState(): SheetState {
 }
 
 @Composable
-private fun BottomBar(mode: SheetMode, state: SimState, setup: SetupStatus, routeReady: Boolean, actions: ScreenActions) {
+private fun BottomBar(mode: SheetMode, state: SimState, settings: DriveSettings, setup: SetupStatus, routeReady: Boolean, actions: ScreenActions) {
     Box(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 12.dp)) {
         when (mode) {
             SheetMode.Drive -> PlaybackBar(
@@ -474,6 +474,11 @@ private fun BottomBar(mode: SheetMode, state: SimState, setup: SetupStatus, rout
                 }
             }
             else -> Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                if (mode == SheetMode.Plan) {
+                    var editing by rememberSaveable { mutableStateOf(false) }
+                    DriveSettingsLine(settings) { editing = true }
+                    if (editing) DriveSettingsSheet(settings, actions::changeSettings) { editing = false }
+                }
                 Button(
                     onClick = actions::startDrive,
                     enabled = !setup.blocking && routeReady,

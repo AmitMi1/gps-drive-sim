@@ -107,7 +107,10 @@ The notification shows the coordinates and has a Stop button.
 
 ## Driving controls
 
-All of these apply while driving; the service picks them up on its next update.
+All of these apply while driving; the service picks them up on its next update. Before a drive, the
+line above *Start drive* shows what it will start with (for example `50 km/h · Normal · 1 Hz · 5 m`);
+*Change* opens the same speed, acceleration, bend, rate and accuracy settings. After a place is chosen
+from the search results, the search box is cleared.
 
 - **Start drive, Pause/Resume, Stop, Restart.** Paused, the car stands still at its position and fixes
   keep coming (speed 0), like a real receiver. Restart drives the route again from the start. The

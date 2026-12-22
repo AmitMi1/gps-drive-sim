@@ -1,5 +1,14 @@
 package io.github.amitmi1.gpsdrivesim.ui
 
+import androidx.compose.foundation.layout.height
+import androidx.compose.material3.Button
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -153,10 +162,100 @@ fun DriveTabs(tab: DriveTab, scenarioActive: Boolean, onTab: (DriveTab) -> Unit)
     }
 }
 
+/** One line with what a drive will start with, e.g. "50 km/h · Normal · 1 Hz · 5 m". */
+fun driveSettingsSummary(s: DriveSettings): String =
+    String.format(Locale.US, "%.0f km/h · %s · %d Hz · %.0f m", s.targetSpeedKmh, s.acceleration.label, s.updateHz, s.accuracyMeters) +
+        (if (s.slowInCurves) "" else " · bends off")
+
+/** Above Start drive: the settings the drive will start with, and a way to change them. */
+@Composable
+fun DriveSettingsLine(settings: DriveSettings, onChange: () -> Unit) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(8.dp))
+            .clickable(onClickLabel = "Change the drive settings", onClick = onChange)
+            .padding(vertical = 6.dp, horizontal = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            driveSettingsSummary(settings),
+            style = MaterialTheme.typography.bodyMedium.merge(Readout.body),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+        )
+        Text("Change", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+    }
+}
+
+/** The drive settings before a drive starts, in a sheet of their own over the plan sheet. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun DriveSettingsSheet(settings: DriveSettings, onChange: SettingsChange, onDismiss: () -> Unit) {
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+        Column(
+            Modifier
+                .verticalScroll(rememberScrollState())
+                .padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Text("Drive settings", style = MaterialTheme.typography.titleLarge)
+            Text(
+                "The drive starts with these. All of them can also be changed while driving, in the Drive tab.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            SpeedSettings(settings, onChange)
+            HorizontalDivider()
+            OutputSettings(settings, onChange)
+            Button(onClick = onDismiss, modifier = Modifier.fillMaxWidth().height(48.dp)) { Text("Done") }
+        }
+    }
+}
+
 /** Drive tab: speed and output settings, all changeable while driving. */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun DriveTabContent(state: SimState, settings: DriveSettings, onChange: SettingsChange) {
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        SpeedSettings(settings, onChange, state.curveLimitKmh)
+        TitleWithInfo(
+            "Fast-forward",
+            "Plays the drive faster than real time, to get far along the route quickly. At 10× the car really " +
+                "moves ten times faster, but the speed it reports stays the target speed, so the movement and " +
+                "the speed do not match. Apps that compare them may react strangely. Use 1× for any test whose " +
+                "result matters. It goes back to 1× every time the app starts.",
+            bold = false,
+            style = MaterialTheme.typography.titleSmall,
+        )
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            DriveSettings.MULTIPLIERS.forEach { m ->
+                FilterChip(
+                    selected = settings.timeMultiplier == m,
+                    onClick = { onChange { it.copy(timeMultiplier = m) } },
+                    label = { Text(if (m == 1) "1× real time" else "$m×") },
+                    shape = RoundedCornerShape(8.dp),
+                    colors = if (m > 1) FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = SimTheme.colors.warp,
+                        selectedLabelColor = SimTheme.colors.onWarp,
+                    ) else FilterChipDefaults.filterChipColors(),
+                )
+            }
+        }
+
+        OutputSettings(settings, onChange)
+    }
+}
+
+/**
+ * Target speed, acceleration and bend slowing: shown in the Drive tab while driving, and in the
+ * drive settings before a drive starts. [curveLimitKmh] is the speed of a bend ahead, if any.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun SpeedSettings(settings: DriveSettings, onChange: SettingsChange, curveLimitKmh: Double? = null) {
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         TitleWithInfo(
                     "Target speed",
@@ -213,7 +312,7 @@ fun DriveTabContent(state: SimState, settings: DriveSettings, onChange: Settings
                     bold = false,
                     style = MaterialTheme.typography.titleSmall,
                     below = {
-                        state.curveLimitKmh?.takeIf { settings.slowInCurves }?.let {
+                        curveLimitKmh?.takeIf { settings.slowInCurves }?.let {
                             Text(
                                 String.format(Locale.US, "Bend ahead, limiting speed %.0f km/h", it),
                                 style = MaterialTheme.typography.bodySmall.merge(Readout.body),
@@ -225,31 +324,6 @@ fun DriveTabContent(state: SimState, settings: DriveSettings, onChange: Settings
             Switch(checked = settings.slowInCurves, onCheckedChange = { v -> onChange { it.copy(slowInCurves = v) } })
         }
 
-        TitleWithInfo(
-            "Fast-forward",
-            "Plays the drive faster than real time, to get far along the route quickly. At 10× the car really " +
-                "moves ten times faster, but the speed it reports stays the target speed, so the movement and " +
-                "the speed do not match. Apps that compare them may react strangely. Use 1× for any test whose " +
-                "result matters. It goes back to 1× every time the app starts.",
-            bold = false,
-            style = MaterialTheme.typography.titleSmall,
-        )
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            DriveSettings.MULTIPLIERS.forEach { m ->
-                FilterChip(
-                    selected = settings.timeMultiplier == m,
-                    onClick = { onChange { it.copy(timeMultiplier = m) } },
-                    label = { Text(if (m == 1) "1× real time" else "$m×") },
-                    shape = RoundedCornerShape(8.dp),
-                    colors = if (m > 1) FilterChipDefaults.filterChipColors(
-                        selectedContainerColor = SimTheme.colors.warp,
-                        selectedLabelColor = SimTheme.colors.onWarp,
-                    ) else FilterChipDefaults.filterChipColors(),
-                )
-            }
-        }
-
-        OutputSettings(settings, onChange)
     }
 }
 

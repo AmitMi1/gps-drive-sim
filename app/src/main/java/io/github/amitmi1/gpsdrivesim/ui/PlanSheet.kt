@@ -109,6 +109,13 @@ class PlanUiState(serverUrl: String) {
     var results by mutableStateOf<List<Place>>(emptyList())
     var searchMessage by mutableStateOf<String?>(null)
     var serverUrl by mutableStateOf(serverUrl)
+
+    /** After a place is chosen: the search has done its job, so its text and results go. */
+    fun clearSearch() {
+        query = ""
+        results = emptyList()
+        searchMessage = null
+    }
 }
 
 /** What the plan sheet asks the screen to do. */
@@ -355,8 +362,8 @@ private fun PlaceSearch(enabled: Boolean, input: RouteInputState, ui: PlanUiStat
                     maxLines = 2,
                 )
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    TextButton(enabled = enabled, onClick = { input.set(TapTarget.Start, place.point); ui.results = emptyList() }) { Text("Set as start") }
-                    TextButton(enabled = enabled, onClick = { input.set(TapTarget.Destination, place.point); ui.results = emptyList() }) { Text("Set as destination") }
+                    TextButton(enabled = enabled, onClick = { input.set(TapTarget.Start, place.point); ui.clearSearch() }) { Text("Set as start") }
+                    TextButton(enabled = enabled, onClick = { input.set(TapTarget.Destination, place.point); ui.clearSearch() }) { Text("Set as destination") }
                 }
             }
             // Attribution required by the Nominatim usage policy.
