@@ -336,10 +336,13 @@ private class SheetState(private val scope: CoroutineScope) {
         LaunchedEffect(expanded) { if (expanded != isOpen) animateTo(expanded) }
         val anchor = target()
         LaunchedEffect(anchor, measured) {
+            // Read the sizes now, not as they were when this effect was created: the first
+            // composition runs before anything is measured, and its anchor is 0.
             if (!measured) return@LaunchedEffect
-            if (heightPx < 0f || animation?.isActive != true) {
-                heightPx = anchor
-                settledPx = anchor
+            val now = target()
+            if (now > 0f && (heightPx < 0f || animation?.isActive != true)) {
+                heightPx = now
+                settledPx = now
             }
         }
     }
