@@ -351,7 +351,7 @@ private class SheetState(private val scope: CoroutineScope) {
         override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
             // Finger up: open the sheet before the content scrolls.
             if (source == NestedScrollSource.UserInput && available.y < 0f && heightPx in 0f..(openPx - 0.5f)) {
-                return Offset(0f, -dragBy(available.y))
+                return Offset(0f, dragBy(available.y))
             }
             return Offset.Zero
         }
@@ -359,7 +359,7 @@ private class SheetState(private val scope: CoroutineScope) {
         override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
             // Finger down with the content already at its top: close the sheet.
             if (source == NestedScrollSource.UserInput && available.y > 0f) {
-                return Offset(0f, -dragBy(available.y))
+                return Offset(0f, dragBy(available.y))
             }
             return Offset.Zero
         }
