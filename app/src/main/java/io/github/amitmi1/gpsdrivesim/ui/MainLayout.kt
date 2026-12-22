@@ -374,7 +374,11 @@ private class SheetState(private val scope: CoroutineScope) {
         }
 
         override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity {
-            if (heightPx in 0f..(openPx - 0.5f) && heightPx > collapsedPx + 0.5f) settle(available.y)
+            // Called again after onPreFling, with the velocity already used up. If onPreFling
+            // started the snap, leave it: settling again here, on position alone, would turn a
+            // quick flick around before the sheet had moved far.
+            val between = heightPx > collapsedPx + 0.5f && heightPx < openPx - 0.5f
+            if (between && animation?.isActive != true) settle(available.y)
             return Velocity.Zero
         }
     }
