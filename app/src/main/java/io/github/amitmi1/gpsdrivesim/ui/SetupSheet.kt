@@ -12,7 +12,13 @@ import io.github.amitmi1.gpsdrivesim.ui.components.ProblemLevel
 import java.util.Locale
 
 /** What the one-time setup still needs. Notifications are recommended, not required. */
-data class SetupStatus(val mockAppSelected: Boolean, val hasLocationPermission: Boolean, val notificationsAllowed: Boolean) {
+data class SetupStatus(
+    val mockAppSelected: Boolean,
+    val hasLocationPermission: Boolean,
+    val notificationsAllowed: Boolean,
+    /** The phone's own Location switch. When off, apps get no location at all, mock ones included. */
+    val locationOn: Boolean = true,
+) {
     /** Start stays disabled until these are done. */
     val blocking: Boolean get() = !mockAppSelected || !hasLocationPermission
     val doneCount: Int get() = listOf(mockAppSelected, hasLocationPermission, notificationsAllowed).count { it }
@@ -74,6 +80,18 @@ fun NotificationsBanner(onAllow: () -> Unit) {
         body = "Android 13+ needs this for the ongoing drive notification, with its Pause and Stop buttons.",
         action = "Allow notifications",
         onAction = onAllow,
+    )
+}
+
+/** Location is off on the phone: the drive runs, but no app receives its locations. */
+@Composable
+fun LocationOffBanner(onOpenSettings: () -> Unit) {
+    ProblemBanner(
+        level = ProblemLevel.Warning,
+        title = "Location is off on this phone",
+        body = "The drive runs, but no app receives its locations until Location is turned on.",
+        action = "Turn on location",
+        onAction = onOpenSettings,
     )
 }
 

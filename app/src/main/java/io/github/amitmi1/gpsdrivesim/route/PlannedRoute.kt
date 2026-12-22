@@ -49,18 +49,27 @@ object RouteStore {
         }
     }
 
+    /**
+     * File writes run on one background thread, in the order they were asked for: a route can have
+     * tens of thousands of points, too many to write on the main thread.
+     */
+    private val writer = java.util.concurrent.Executors.newSingleThreadExecutor { r -> Thread(r, "route-store").apply { isDaemon = true } }
+
     fun select(context: Context, route: PlannedRoute) {
         _selected.value = route
         loaded = true
-        runCatching { write(File(context.filesDir, FILE), route) }
-            .onFailure { Log.w(TAG, "Could not save route", it) }
+        val file = File(context.filesDir, FILE)
+        writer.execute {
+            runCatching { write(file, route) }.onFailure { Log.w(TAG, "Could not save route", it) }
+        }
     }
 
     /** Forgets the selected route, also on disk. */
     fun clear(context: Context) {
         _selected.value = null
         loaded = true
-        File(context.filesDir, FILE).delete()
+        val file = File(context.filesDir, FILE)
+        writer.execute { file.delete() }
     }
 
     /** For tests: replace the selection without touching the saved file. */

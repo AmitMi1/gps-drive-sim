@@ -630,25 +630,25 @@ fun ReadBackCard(readBack: ReadBack?) {
 @Composable
 fun HoldHeader(state: SimState, modifier: Modifier = Modifier) {
     val fix = state.fix
-        Column(modifier) {
-            TitleWithInfo(
-                "Teleported",
-                "The phone reports this one spot, standing still (speed 0), until you press Stop. Tap the map, " +
-                    "or teleport again, to move instantly to another spot. Apps see a jump, as if the phone had " +
-                    "been switched off and carried there.",
-                style = MaterialTheme.typography.titleLarge,
-                bold = false,
-            )
-            Text(
-                fix?.let { String.format(Locale.US, "%.5f, %.5f", it.lat, it.lon) } ?: "Starting…",
-                style = MaterialTheme.typography.bodyLarge.merge(Readout.body),
-            )
-            Text(
-                "Tap the map to move there.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
+    Column(modifier) {
+        TitleWithInfo(
+            "Teleported",
+            "The phone reports this one spot, standing still (speed 0), until you press Stop. Tap the map, " +
+                "or teleport again, to move instantly to another spot. Apps see a jump, as if the phone had " +
+                "been switched off and carried there.",
+            style = MaterialTheme.typography.titleLarge,
+            bold = false,
+        )
+        Text(
+            fix?.let { String.format(Locale.US, "%.5f, %.5f", it.lat, it.lon) } ?: "Starting…",
+            style = MaterialTheme.typography.bodyLarge.merge(Readout.body),
+        )
+        Text(
+            "Tap the map to move there.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
 }
 
 /** Teleported: settings and checks below the header. */

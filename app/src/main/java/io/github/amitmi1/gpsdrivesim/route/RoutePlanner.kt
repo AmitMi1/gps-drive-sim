@@ -47,6 +47,10 @@ object RoutePlanner {
     }
 
     suspend fun byRoad(baseUrl: String, from: GeoPoint, to: GeoPoint): PlanResult = withContext(Dispatchers.IO) {
+        guarded { byRoadUnguarded(baseUrl, from, to) }
+    }
+
+    private fun byRoadUnguarded(baseUrl: String, from: GeoPoint, to: GeoPoint): PlanResult =
         when (val r = routerFor(baseUrl).route(from, to)) {
             is RoutingResult.Success -> PlanResult.Ok(
                 PlannedRoute(
@@ -58,14 +62,30 @@ object RoutePlanner {
             )
             is RoutingResult.Failure -> PlanResult.Failed(
                 r.error.userMessage,
-                canFallBack = r.error !is RoutingError.InvalidBaseUrl,
+                // A straight line between points this close has no length either.
+                canFallBack = r.error !is RoutingError.InvalidBaseUrl && r.error !is RoutingError.SamePlace,
             )
         }
+
+    /**
+     * Backstop: whatever goes wrong while building a route becomes a message on screen. These run
+     * in coroutines launched from the UI, where an exception would end the app.
+     */
+    private inline fun guarded(block: () -> PlanResult): PlanResult = try {
+        block()
+    } catch (e: IllegalArgumentException) {
+        PlanResult.Failed("This route cannot be driven: ${e.message}", false)
+    } catch (e: RuntimeException) {
+        PlanResult.Failed("Could not make the route: ${e.message ?: e.javaClass.simpleName}", false)
     }
 
-    fun straightLine(from: GeoPoint, to: GeoPoint): PlanResult {
-        if (from.lat == to.lat && from.lon == to.lon) return PlanResult.Failed("Start and destination are the same point.", false)
-        return PlanResult.Ok(
+    /** Off the main thread: a long line has up to [Route.MAX_STRAIGHT_POINTS] points. */
+    suspend fun straightLine(from: GeoPoint, to: GeoPoint): PlanResult = withContext(Dispatchers.Default) { straightLineNow(from, to) }
+
+    fun straightLineNow(from: GeoPoint, to: GeoPoint): PlanResult = guarded {
+        // The same rule as the route itself: points a centimetre apart are one point.
+        if (!Route.hasLength(listOf(from, to))) return PlanResult.Failed("Start and destination are the same point.", false)
+        PlanResult.Ok(
             PlannedRoute("Straight line " + label(from) + " → " + label(to), RouteSource.StraightLine, Route.straight(from, to).points),
         )
     }

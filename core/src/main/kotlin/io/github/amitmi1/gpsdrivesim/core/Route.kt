@@ -20,10 +20,7 @@ class Route(points: List<GeoPoint>) {
     private val cumulative: DoubleArray
 
     init {
-        val cleaned = ArrayList<GeoPoint>(points.size)
-        for (p in points) {
-            if (cleaned.isEmpty() || Geo.distance(cleaned.last(), p) > 0.01) cleaned.add(p)
-        }
+        val cleaned = clean(points)
         require(cleaned.size >= 2) { "A route needs at least two distinct points" }
         this.points = cleaned
         cumulative = DoubleArray(cleaned.size)
@@ -93,14 +90,46 @@ class Route(points: List<GeoPoint>) {
     }
 
     companion object {
+        /** Points closer than this to the previous one are dropped. */
+        private const val MIN_STEP_M = 0.01
+
+        private fun clean(points: List<GeoPoint>): List<GeoPoint> {
+            val cleaned = ArrayList<GeoPoint>(points.size)
+            for (p in points) {
+                if (cleaned.isEmpty() || Geo.distance(cleaned.last(), p) > MIN_STEP_M) cleaned.add(p)
+            }
+            return cleaned
+        }
+
+        /** Whether [points] make a route with a length, that is, `Route(points)` would not throw. */
+        fun hasLength(points: List<GeoPoint>): Boolean {
+            val first = points.firstOrNull() ?: return false
+            return points.any { Geo.distance(first, it) > MIN_STEP_M }
+        }
+
         /**
          * A straight (great-circle) route from [start] to [end], split into segments of at most
          * [maxSegmentMeters] so that later curve logic has points to work with.
          */
         fun straight(start: GeoPoint, end: GeoPoint, maxSegmentMeters: Double = 50.0): Route {
             val total = Geo.distance(start, end)
-            val n = ceil(total / maxSegmentMeters).toInt().coerceAtLeast(1)
-            return Route((0..n).map { Geo.interpolate(start, end, it.toDouble() / n) })
+            // Long lines get longer segments: a line across an ocean needs no point every 50 m.
+            val n = ceil(total / maxSegmentMeters).toInt().coerceIn(1, MAX_STRAIGHT_POINTS - 1)
+            val bearing = Geo.bearing(start, end)
+            val points = (0 until n).map { i ->
+                val f = i.toDouble() / n
+                // Walking out from the start along the initial bearing works for opposite points on the
+                // globe too, where interpolating between the two ends has no single answer.
+                val p = Geo.destination(start, bearing, total * f)
+                GeoPoint(p.lat, p.lon, altitudeAt(start, end, f))
+            } + end
+            return Route(points)
         }
+
+        /** Most points in a straight line, so that even one to the other side of the world stays small. */
+        const val MAX_STRAIGHT_POINTS = 20_000
+
+        private fun altitudeAt(a: GeoPoint, b: GeoPoint, f: Double): Double? =
+            if (a.altitude != null && b.altitude != null) a.altitude + (b.altitude - a.altitude) * f else a.altitude ?: b.altitude
     }
 }

@@ -58,6 +58,8 @@ Then:
 
 - **Route by road:** the route comes from an OSRM server.
 - **Straight line:** goes directly from start to destination. Useful when routing fails or for off-road tests.
+  It follows the great circle, with a point every 50 m and at most 20,000 points, so even a line across
+  an ocean stays light.
 - **Import a GPX file instead:** pick a `.gpx` file. Track points are used (all segments, in order), otherwise route
   points, otherwise waypoints. Elevations (`<ele>`) become the altitude of the fixes. Timestamps in the
   file are ignored: the drive is re-timed by the speed profile. Files over 50 MB or with more than 200,000
@@ -130,7 +132,8 @@ line above *Start drive* shows what it will start with (for example `50 km/h · 
 from the search results, the search box is cleared.
 
 - **Start drive, Pause/Resume, Stop, Restart.** Paused, the car stands still at its position and fixes
-  keep coming (speed 0), like a real receiver. Restart drives the route again from the start. The
+  keep coming (speed 0), like a real receiver; a signal gap or accuracy drop started before or during
+  the pause runs its course in real time. Restart drives the route again from the start. The
   notification shows speed and distance left (title), what is happening (text), and Pause/Resume and Stop
   buttons.
 - **Target speed:** −5 / +5 buttons and a slider, 0–250 km/h. The car speeds up or brakes toward it and
@@ -221,7 +224,10 @@ provider test.
 
 - **If the app is killed** (force stop, crash, or the system ends it) while driving, Android keeps
   reporting the last simulated location, since the app had no chance to remove its test providers.
-  Opening the app again removes them; restarting the phone does too.
+  Opening the app again removes them; restarting the phone does too. If the app is uninstalled
+  after such a kill, nothing is left to remove them: restart the phone.
+- **Location off:** with the phone's Location switch off, no app receives any location, mock ones
+  included. The drive still runs; the app shows a warning with a button to the Location settings.
 - **Apps can detect mock locations and some reject them**, by design (banking, some games, some fleet
   apps). This tool does not try to get around that.
 - **Fused location:** many apps read Google Play's fused provider. The app also feeds it through

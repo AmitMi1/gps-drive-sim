@@ -71,9 +71,10 @@ object Geo {
 
     /** [from] moved by [eastMeters] and [northMeters]. Meant for offsets of up to a few hundred metres. */
     fun offset(from: GeoPoint, eastMeters: Double, northMeters: Double): GeoPoint {
-        val dLat = northMeters / EARTH_RADIUS_M
-        val dLon = eastMeters / (EARTH_RADIUS_M * cos(Math.toRadians(from.lat)))
-        return GeoPoint(from.lat + Math.toDegrees(dLat), from.lon + Math.toDegrees(dLon), from.altitude)
+        val meters = sqrt(eastMeters * eastMeters + northMeters * northMeters)
+        if (meters == 0.0) return from
+        // Along the great circle, so the result stays a valid position across the 180° meridian and at the poles.
+        return destination(from, Math.toDegrees(atan2(eastMeters, northMeters)), meters)
     }
 
     fun normalizeDegrees(deg: Double): Double {

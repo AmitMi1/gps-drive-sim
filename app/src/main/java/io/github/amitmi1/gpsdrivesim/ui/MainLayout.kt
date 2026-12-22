@@ -106,6 +106,7 @@ interface ScreenActions : PlanActions {
     fun openDeveloperOptions()
     fun requestLocationPermission()
     fun requestNotifications()
+    fun openLocationSettings()
 }
 
 /**
@@ -222,11 +223,19 @@ fun MainLayout(
                         when (mode) {
                             SheetMode.Drive -> {
                                 Box(peek) { DrivePeek(state) }
+                                if (!setup.locationOn) {
+                                    Spacer(Modifier.height(12.dp))
+                                    LocationOffBanner(actions::openLocationSettings)
+                                }
                                 DriveTabsSection(state, settings, setup, readBack, actions)
                             }
                             SheetMode.Hold -> {
                                 HoldHeader(state, peek)
                                 Spacer(Modifier.height(12.dp))
+                                if (!setup.locationOn) {
+                                    LocationOffBanner(actions::openLocationSettings)
+                                    Spacer(Modifier.height(12.dp))
+                                }
                                 HoldBody(state, settings, readBack, actions::changeSettings, actions::trigger, actions::endScenario)
                             }
                             SheetMode.Arrived -> ArrivedContent(state)
@@ -235,6 +244,7 @@ fun MainLayout(
                             SheetMode.Takeover -> TakeoverContent(state.fix?.distanceDoneMeters, actions::openDeveloperOptions)
                             SheetMode.Plan -> Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                                 LastDriveProblem(state)
+                                if (!setup.locationOn) LocationOffBanner(actions::openLocationSettings)
                                 if (!setup.notificationsAllowed) NotificationsBanner(actions::requestNotifications)
                                 PlanSheetContent(input, planUi, route, actions)
                             }

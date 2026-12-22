@@ -33,10 +33,42 @@ object GpxParser {
     private const val MAX_TEXT = 500
 
     @Throws(GpxException::class)
-    fun parse(input: InputStream): GpxTrack = parse(InputSource(LimitedStream(input, MAX_BYTES)))
+    fun parse(input: InputStream): GpxTrack {
+        val stream = java.io.BufferedInputStream(LimitedStream(input, MAX_BYTES), PROLOG_BYTES)
+        stream.mark(PROLOG_BYTES)
+        val head = ByteArray(PROLOG_BYTES)
+        var n = 0
+        while (n < head.size) {
+            val r = try { stream.read(head, n, head.size - n) } catch (e: java.io.IOException) { break }
+            if (r < 0) break
+            n += r
+        }
+        // UTF-8 and ASCII; other encodings are caught by the lexical handler.
+        refuseDoctype(String(head, 0, n, Charsets.ISO_8859_1))
+        stream.reset()
+        return parse(InputSource(stream))
+    }
 
     @Throws(GpxException::class)
-    fun parse(text: String): GpxTrack = parse(InputSource(StringReader(text)))
+    fun parse(text: String): GpxTrack {
+        refuseDoctype(text.take(PROLOG_BYTES))
+        return parse(InputSource(StringReader(text)))
+    }
+
+    /** How much of the start of a file is checked for a DOCTYPE (it must come before the root element). */
+    private const val PROLOG_BYTES = 64 * 1024
+    private val doctype = Regex("""<!\s*(DOCTYPE|ENTITY)""", RegexOption.IGNORE_CASE)
+    private const val DOCTYPE_MESSAGE = "Not a valid GPX file: a DOCTYPE is not allowed in GPX files."
+
+    private fun refuseDoctype(prolog: String) {
+        val root = prolog.indexOf("<gpx").let { if (it < 0) prolog.length else it }
+        if (doctype.containsMatchIn(prolog.substring(0, root))) throw GpxException(DOCTYPE_MESSAGE)
+    }
+
+    private object NoDoctype : org.xml.sax.ext.DefaultHandler2() {
+        override fun startDTD(name: String?, publicId: String?, systemId: String?) =
+            throw SAXException("a DOCTYPE is not allowed in GPX files")
+    }
 
     private fun parse(source: InputSource): GpxTrack {
         val handler = Handler()
@@ -50,6 +82,13 @@ object GpxParser {
             reader.errorHandler = handler
             // Backstop for parsers that ignore the features above: never resolve anything external.
             reader.setEntityResolver { _, _ -> throw SAXException("External entities are not allowed in GPX files") }
+            // GPX never needs a DOCTYPE, and one can declare entities that expand to gigabytes from a tiny
+            // file. Refuse it however the parser treats the feature above.
+            try {
+                reader.setProperty("http://xml.org/sax/properties/lexical-handler", NoDoctype)
+            } catch (e: Exception) {
+                // Not supported; the text check below still applies.
+            }
             reader.parse(source)
         } catch (e: SAXException) {
             throw GpxException("Not a valid GPX file: ${e.message}", e)
@@ -80,8 +119,12 @@ object GpxParser {
         val trackPoints = ArrayList<GeoPoint>()
         val routePoints = ArrayList<GeoPoint>()
         val waypoints = ArrayList<GeoPoint>()
-        var name: String? = null
+        val name: String? get() = metadataName ?: trackName
+        private var trackName: String? = null
+        private var metadataName: String? = null
         var sawGpxRoot = false
+        /** Open elements, innermost last. */
+        private val open = ArrayList<String>()
 
         private var depth = 0
         private var pointKind: String? = null
@@ -94,6 +137,8 @@ object GpxParser {
         override fun startElement(uri: String?, localName: String?, qName: String?, attributes: Attributes) {
             val tag = tagName(localName, qName)
             depth++
+            val parent = open.lastOrNull()
+            open.add(tag)
             if (depth == 1) {
                 sawGpxRoot = tag == "gpx"
                 if (!sawGpxRoot) throw SAXException("root element is <$tag>, expected <gpx>")
@@ -114,8 +159,15 @@ object GpxParser {
                     ele = null
                 }
                 "ele" -> if (pointKind != null) startCapture(tag)
-                // First <name> of the file (metadata, track or route) names the drive; point names are ignored.
-                "name" -> if (pointKind == null && name == null) startCapture(tag)
+                // The file's own name (<metadata>, or <gpx> in GPX 1.0) names the drive, else the first
+                // track's or route's. Names of authors, copyright holders, links and points are ignored.
+                "name" -> if (pointKind == null) {
+                    val fileLevel = parent == "metadata" || parent == "gpx"
+                    when {
+                        fileLevel && metadataName == null -> startCapture("metadataName")
+                        (parent == "trk" || parent == "rte") && trackName == null -> startCapture("trackName")
+                    }
+                }
             }
         }
 
@@ -128,11 +180,16 @@ object GpxParser {
         override fun endElement(uri: String?, localName: String?, qName: String?) {
             val tag = tagName(localName, qName)
             depth--
+            if (open.isNotEmpty()) open.removeAt(open.size - 1)
             when (tag) {
-                "ele" -> if (capturing == "ele") ele = text.toString().trim().toDoubleOrNull().also { capturing = null }
-                "name" -> if (capturing == "name") {
-                    name = text.toString().trim().ifEmpty { null }
+                // NaN, Infinity or 1e999 is no elevation: the point is kept without one.
+                "ele" -> if (capturing == "ele") {
+                    ele = text.toString().trim().toDoubleOrNull()?.takeIf { it.isFinite() }
                     capturing = null
+                }
+                "name" -> when (capturing) {
+                    "trackName" -> { trackName = text.toString().trim().ifEmpty { null }; capturing = null }
+                    "metadataName" -> { metadataName = text.toString().trim().ifEmpty { null }; capturing = null }
                 }
                 "trkpt", "rtept", "wpt" -> {
                     val p = GeoPoint(lat, lon, ele)

@@ -3,7 +3,9 @@ package io.github.amitmi1.gpsdrivesim.ui
 import android.Manifest
 import android.annotation.SuppressLint
 import android.content.Context
+import android.content.BroadcastReceiver
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.location.Location
 import android.location.LocationListener
@@ -31,6 +33,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
+import androidx.core.location.LocationManagerCompat
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.amitmi1.gpsdrivesim.MockLocationAppCheck
@@ -85,7 +88,18 @@ fun MainScreen(theme: ThemeChoice, onThemeChange: (ThemeChoice) -> Unit) {
     var locationAsked by rememberSaveable { mutableStateOf(false) }
     var notificationsAsked by rememberSaveable { mutableStateOf(false) }
     /** What to start once the permission dialog closes: a drive, a teleport, or nothing. */
-    var startWhenGranted by remember { mutableStateOf<String?>(null) }
+    var startWhenGranted by rememberSaveable { mutableStateOf<String?>(null) }
+
+    // Location can be switched from quick settings without leaving the app, so listen for it too.
+    DisposableEffect(Unit) {
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(c: Context, intent: Intent) {
+                setup = readSetup(context)
+            }
+        }
+        ContextCompat.registerReceiver(context, receiver, IntentFilter(LocationManager.MODE_CHANGED_ACTION), ContextCompat.RECEIVER_NOT_EXPORTED)
+        onDispose { context.unregisterReceiver(receiver) }
+    }
 
     LifecycleResumeEffect(Unit) {
         setup = readSetup(context)
@@ -201,7 +215,11 @@ fun MainScreen(theme: ThemeChoice, onThemeChange: (ThemeChoice) -> Unit) {
                 val to = input.destination ?: return
                 saveEndpoints()
                 planUi.routeFor = from to to
-                applyPlan(RoutePlanner.straightLine(from, to), "Couldn\u2019t make a straight line", gpx = false)
+                planUi.busy = true
+                scope.launch {
+                    applyPlan(RoutePlanner.straightLine(from, to), "Couldn\u2019t make a straight line", gpx = false)
+                    planUi.busy = false
+                }
             }
 
             override fun importGpx() = gpxPicker.launch(arrayOf("*/*"))
@@ -301,6 +319,12 @@ fun MainScreen(theme: ThemeChoice, onThemeChange: (ThemeChoice) -> Unit) {
                 }
             }
 
+            override fun openLocationSettings() {
+                runCatching {
+                    context.startActivity(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                }
+            }
+
             override fun requestNotifications() {
                 if (Build.VERSION.SDK_INT >= 33 && !notificationsAsked) {
                     notificationsAsked = true
@@ -394,6 +418,7 @@ private fun readSetup(context: Context) = SetupStatus(
     mockAppSelected = MockLocationAppCheck.isSelected(context),
     hasLocationPermission = hasLocationPermission(context),
     notificationsAllowed = NotificationManagerCompat.from(context).areNotificationsEnabled(),
+    locationOn = context.getSystemService(LocationManager::class.java)?.let { LocationManagerCompat.isLocationEnabled(it) } ?: true,
 )
 
 private fun openAppSettings(context: Context, action: String) {

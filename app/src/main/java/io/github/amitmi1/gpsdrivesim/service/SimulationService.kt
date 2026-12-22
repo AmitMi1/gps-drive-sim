@@ -195,7 +195,10 @@ class SimulationService : Service() {
                 simulator.speedCapMps = engine.speedCapMps()
                 val simDt = if (paused) 0.0 else realDt * settings.timeMultiplier
                 val fix = if (paused) simulator.currentFix() else simulator.advance(simDt)
-                val shaped = engine.shape(fix, simDt, settings.accuracyMeters, settings.noiseMeters.toDouble())
+                // Paused, the car stands still but time goes on for the receiver: a signal gap or an
+                // accuracy drop runs its course and fixes keep coming, as the README says.
+                val scenarioDt = if (paused) realDt else simDt
+                val shaped = engine.shape(fix, scenarioDt, settings.accuracyMeters, settings.noiseMeters.toDouble())
 
                 // The look-ahead estimate simulates the rest of the route, so refresh it every ~5 s only.
                 if (tick % (5L * settings.updateHz) == 0L) {
@@ -209,6 +212,7 @@ class SimulationService : Service() {
                 val nowMs = SystemClock.elapsedRealtime()
                 if (nowMs - lastNotificationMs >= 1000) {
                     lastNotificationMs = nowMs
+                    renewWakeLock(nowMs)
                     notificationManager.notify(NOTIFICATION_ID, buildNotification(fix, paused, engine.status, settings))
                 }
             }
@@ -277,6 +281,7 @@ class SimulationService : Service() {
                 val nowMs = SystemClock.elapsedRealtime()
                 if (nowMs - lastNotificationMs >= 1000) {
                     lastNotificationMs = nowMs
+                    renewWakeLock(nowMs)
                     notificationManager.notify(NOTIFICATION_ID, buildNotification(fix, false, engine.status, settings, holding = true))
                 }
 
@@ -384,8 +389,21 @@ class SimulationService : Service() {
         val pm = getSystemService(PowerManager::class.java)
         wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "GpsDriveSim:drive").apply {
             setReferenceCounted(false)
-            acquire(TimeUnit.HOURS.toMillis(12))
+            acquire(WAKE_LOCK_TIMEOUT_MS)
         }
+        wakeLockRenewedMs = SystemClock.elapsedRealtime()
+    }
+
+    private var wakeLockRenewedMs = 0L
+
+    /**
+     * Called from the publishing loops. Each renewal starts the timeout again, so a drive or teleport
+     * of any length stays awake, while a loop that dies without teardown lets go within the timeout.
+     */
+    private fun renewWakeLock(nowMs: Long) {
+        if (nowMs - wakeLockRenewedMs < WAKE_LOCK_RENEW_MS) return
+        wakeLockRenewedMs = nowMs
+        wakeLock?.takeIf { it.isHeld }?.acquire(WAKE_LOCK_TIMEOUT_MS)
     }
 
     private fun createChannel() {
@@ -432,6 +450,8 @@ class SimulationService : Service() {
     }
 
     companion object {
+        private val WAKE_LOCK_TIMEOUT_MS = TimeUnit.MINUTES.toMillis(30)
+        private val WAKE_LOCK_RENEW_MS = TimeUnit.MINUTES.toMillis(5)
         private const val TAG = "SimulationService"
         private const val CHANNEL_ID = "drive"
         private const val NOTIFICATION_ID = 1

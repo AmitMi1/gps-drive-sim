@@ -2,6 +2,7 @@ package io.github.amitmi1.gpsdrivesim.core
 
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.jsonArray
@@ -26,6 +27,9 @@ sealed class RoutingError(val userMessage: String) {
     /** The URL answered, but not like an OSRM server (for example an HTML 404 page). */
     class NotOsrm(val status: Int) :
         RoutingError("No OSRM route service answered at this URL (HTTP $status). Check the server URL.")
+    /** Start and destination are at the same place on the road, so the route has no length. */
+    object SamePlace :
+        RoutingError("Start and destination are at the same place on the road. Move one of them further away.")
     class InvalidBaseUrl(url: String) : RoutingError("The routing server URL \"$url\" is not a valid http(s) URL.")
 }
 
@@ -100,8 +104,9 @@ class OsrmRouter(
                 },
             )
         }
-        val code = json["code"]?.jsonPrimitive?.contentOrNull
-        val message = json["message"]?.jsonPrimitive?.contentOrNull
+        // An unexpected type (an object or array where text belongs) reads as missing, never throws.
+        val code = (json["code"] as? JsonPrimitive)?.contentOrNull
+        val message = (json["message"] as? JsonPrimitive)?.contentOrNull
         if (code != "Ok") {
             val error = when (code) {
                 "NoRoute" -> RoutingError.NoRoute(null)
@@ -117,7 +122,11 @@ class OsrmRouter(
             val route = json["routes"]!!.jsonArray.first().jsonObject
             val geometry = route["geometry"]!!.jsonPrimitive.content
             val points = Polyline.decode(geometry, precision = 6)
-            if (points.size < 2) return RoutingResult.Failure(RoutingError.NoRoute("route has no length"))
+            if (points.any { !it.lat.isFinite() || !it.lon.isFinite() || it.lat !in -90.0..90.0 || it.lon !in -180.0..180.0 }) {
+                return RoutingResult.Failure(RoutingError.BadResponse("coordinates out of range"))
+            }
+            // Both ends snapped to the same spot on the road: OSRM answers with one point, twice.
+            if (!Route.hasLength(points)) return RoutingResult.Failure(RoutingError.SamePlace)
             RoutingResult.Success(
                 RoutedPath(
                     points = points,
@@ -125,7 +134,7 @@ class OsrmRouter(
                     durationSeconds = route["duration"]?.jsonPrimitive?.doubleOrNull ?: 0.0,
                 ),
             )
-        } catch (e: RuntimeException) {
+        } catch (e: Exception) {
             RoutingResult.Failure(RoutingError.BadResponse(e.message ?: e.javaClass.simpleName))
         }
     }

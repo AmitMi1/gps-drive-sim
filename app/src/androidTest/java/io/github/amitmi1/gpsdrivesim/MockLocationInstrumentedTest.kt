@@ -82,7 +82,7 @@ class MockLocationInstrumentedTest {
         SimControls.init(AppSettings(context))
         SimControls.update { DriveSettings() }
         SimControls.resetPlayback()
-        RouteStore.selectInMemory((RoutePlanner.straightLine(DemoRoute.START, DemoRoute.END) as io.github.amitmi1.gpsdrivesim.route.PlanResult.Ok).route)
+        RouteStore.selectInMemory((RoutePlanner.straightLineNow(DemoRoute.START, DemoRoute.END) as io.github.amitmi1.gpsdrivesim.route.PlanResult.Ok).route)
     }
 
     @After
