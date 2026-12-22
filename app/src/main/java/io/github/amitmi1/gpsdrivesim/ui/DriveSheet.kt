@@ -157,18 +157,14 @@ fun DriveTabs(tab: DriveTab, scenarioActive: Boolean, onTab: (DriveTab) -> Unit)
 @Composable
 fun DriveTabContent(state: SimState, settings: DriveSettings, onChange: SettingsChange) {
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                TitleWithInfo(
+        TitleWithInfo(
                     "Target speed",
                     "The speed the car tries to drive at. It speeds up and slows down gradually, like a normal " +
                         "driver (0 to 100 km/h in about 14 seconds), slows for sharp bends if that option is on, and " +
                         "stops smoothly at the destination. 0 makes the car stop and wait.",
                     bold = false,
                     style = MaterialTheme.typography.titleSmall,
-                )
-            }
-            Column(horizontalAlignment = Alignment.End) {
+                ) {
                 ValueStepper(
                     value = String.format(Locale.US, "%.0f", settings.targetSpeedKmh),
                     unit = "km/h",
@@ -177,7 +173,6 @@ fun DriveTabContent(state: SimState, settings: DriveSettings, onChange: Settings
                     step = 5,
                     label = "Target speed",
                 )
-            }
         }
         Slider(
             value = settings.targetSpeedKmh.toFloat(),
@@ -185,24 +180,23 @@ fun DriveTabContent(state: SimState, settings: DriveSettings, onChange: Settings
             valueRange = 0f..DriveSettings.MAX_SPEED_KMH.toFloat(),
         )
 
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                TitleWithInfo(
+        TitleWithInfo(
                     "Slow down for bends",
                     "When on, the car brakes before sharp bends and speeds up again after them, like a real " +
                         "driver (it keeps the sideways force below 2.5 m/s²). Turn it off to hold the exact target " +
                         "speed everywhere, for example to test speed warnings.",
                     bold = false,
                     style = MaterialTheme.typography.titleSmall,
-                )
-                state.curveLimitKmh?.takeIf { settings.slowInCurves }?.let {
-                    Text(
-                        String.format(Locale.US, "Bend ahead, limiting speed %.0f km/h", it),
-                        style = MaterialTheme.typography.bodySmall.merge(Readout.body),
-                        color = SimTheme.colors.warning,
-                    )
-                }
-            }
+                    below = {
+                        state.curveLimitKmh?.takeIf { settings.slowInCurves }?.let {
+                            Text(
+                                String.format(Locale.US, "Bend ahead, limiting speed %.0f km/h", it),
+                                style = MaterialTheme.typography.bodySmall.merge(Readout.body),
+                                color = SimTheme.colors.warning,
+                            )
+                        }
+                    },
+                ) {
             Switch(checked = settings.slowInCurves, onCheckedChange = { v -> onChange { it.copy(slowInCurves = v) } })
         }
 
@@ -259,8 +253,7 @@ fun OutputSettings(settings: DriveSettings, onChange: SettingsChange) {
             }
         }
 
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            TitleWithInfo(
+        TitleWithInfo(
                 "Reported accuracy",
                 "Every location carries an accuracy value: the radius in which the true position should lie (the " +
                     "pale circle around the dot in map apps). This only changes that number; the locations stay " +
@@ -268,8 +261,7 @@ fun OutputSettings(settings: DriveSettings, onChange: SettingsChange) {
                     "GPS is about 3 to 5 m.",
                 bold = false,
                 style = MaterialTheme.typography.titleSmall,
-                modifier = Modifier.weight(1f),
-            )
+            ) {
             Text(String.format(Locale.US, "%.0f m", settings.accuracyMeters), style = MaterialTheme.typography.bodyMedium.merge(Readout.body))
         }
         Slider(
@@ -314,16 +306,14 @@ fun TestTabContent(
             )
         }
 
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            TitleWithInfo(
+        TitleWithInfo(
                 "GPS noise",
                 "Real GPS never sits exactly on the road: the position wanders a few metres around it, slowly. " +
                     "Noise adds that wandering, to see how an app copes with a realistic, imperfect signal. " +
                     "Typical: 3–8 m in a city; 0 turns it off. It does not change the route or the speed.",
                 bold = false,
                 style = MaterialTheme.typography.titleSmall,
-                modifier = Modifier.weight(1f),
-            )
+            ) {
             Text(
                 if (settings.noiseMeters <= 0f) "Off" else String.format(Locale.US, "%.0f m", settings.noiseMeters),
                 style = MaterialTheme.typography.bodyMedium.merge(Readout.body),
@@ -398,8 +388,7 @@ private fun ScenarioRow(
     onTrigger: (Scenario) -> Unit,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            TitleWithInfo(name, info, bold = false, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+        TitleWithInfo(name, info, bold = false, style = MaterialTheme.typography.titleSmall) {
             val scenario = build()
             FilledTonalButton(enabled = enabled && scenario != null, onClick = { scenario?.let(onTrigger) }) {
                 Text(if (isActive) "Active" else "Trigger")

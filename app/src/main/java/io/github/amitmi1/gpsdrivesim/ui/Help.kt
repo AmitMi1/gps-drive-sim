@@ -1,6 +1,13 @@
 package io.github.amitmi1.gpsdrivesim.ui
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -32,6 +39,10 @@ import androidx.compose.ui.unit.sp
 /**
  * A title with a small "i" button that shows a longer explanation underneath. Use it where a
  * label alone is not enough for someone who does not know GPS or Android testing.
+ *
+ * [below] goes under the title (a hint or a status line); [trailing] goes at the end of the
+ * row (a button, a switch, a value). The explanation always opens under all of it, across the
+ * full width, so it never pushes the controls beside the title aside.
  */
 @Composable
 fun TitleWithInfo(
@@ -40,17 +51,25 @@ fun TitleWithInfo(
     modifier: Modifier = Modifier,
     bold: Boolean = true,
     style: TextStyle = LocalTextStyle.current,
+    below: (@Composable () -> Unit)? = null,
+    trailing: (@Composable RowScope.() -> Unit)? = null,
 ) {
     var open by rememberSaveable { mutableStateOf(false) }
     Column(modifier) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                title,
-                style = style,
-                fontWeight = if (bold) FontWeight.Bold else null,
-                modifier = Modifier.weight(1f, fill = false),
-            )
-            InfoButton(open = open, about = title) { open = !open }
+            Column(if (trailing != null) Modifier.weight(1f) else Modifier.weight(1f, fill = false)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        title,
+                        style = style,
+                        fontWeight = if (bold) FontWeight.Bold else null,
+                        modifier = Modifier.weight(1f, fill = false),
+                    )
+                    InfoButton(open = open, about = title) { open = !open }
+                }
+                below?.invoke()
+            }
+            trailing?.invoke(this)
         }
         InfoPanel(open, info)
     }
@@ -84,11 +103,16 @@ private fun InfoButton(open: Boolean, about: String, onClick: () -> Unit) {
 
 @Composable
 private fun InfoPanel(open: Boolean, info: String) {
-    AnimatedVisibility(open) {
+    // Grows downwards only, from its top edge, and fades: nothing beside it moves.
+    AnimatedVisibility(
+        visible = open,
+        enter = expandVertically(tween(220), expandFrom = Alignment.Top) + fadeIn(tween(220, delayMillis = 60)),
+        exit = fadeOut(tween(120)) + shrinkVertically(tween(200), shrinkTowards = Alignment.Top),
+    ) {
         Surface(
             color = MaterialTheme.colorScheme.secondaryContainer,
             shape = RoundedCornerShape(8.dp),
-            modifier = Modifier.padding(bottom = 4.dp),
+            modifier = Modifier.fillMaxWidth().padding(top = 2.dp, bottom = 4.dp),
         ) {
             Text(info, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(10.dp))
         }

@@ -137,8 +137,7 @@ fun PlanSheetContent(
     val start = input.start
     val dest = input.destination
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            TitleWithInfo(
+        TitleWithInfo(
                 if (route != null) "Route ready" else "Plan a route",
                 "The route is the path the simulated car follows. Choose a start and a destination: tap the map, " +
                     "search for a place, or type coordinates. Then connect them:\n" +
@@ -148,11 +147,10 @@ fun PlanSheetContent(
                     "The route cannot be changed while driving.",
                 style = MaterialTheme.typography.titleLarge,
                 bold = false,
-                modifier = Modifier.weight(1f),
-            )
-            if (ui.busy) CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp)
-            if (route != null) TextButton(onClick = actions::clearRoute, enabled = enabled) { Text("Clear") }
-        }
+            ) {
+                if (ui.busy) CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp)
+                if (route != null) TextButton(onClick = actions::clearRoute, enabled = enabled) { Text("Clear") }
+            }
 
         ui.problem?.let { p ->
             ProblemBanner(
@@ -176,15 +174,14 @@ fun PlanSheetContent(
 
         CoordinateField("Start · lat, lon", input.startText, enabled) { input.startText = it }
         CoordinateField("Destination · lat, lon", input.destText, enabled) { input.destText = it }
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            TitleWithInfo(
+        TitleWithInfo(
                 "Map tap sets",
                 "Tap the map to place a point. After you place the start, the next tap sets the destination. " +
                     "Coordinates are latitude first, then longitude, in decimal degrees: 32.0700, 34.7800 is in " +
                     "Tel Aviv. In Google Maps, long-press a spot to see its coordinates.",
                 bold = false,
                 style = MaterialTheme.typography.bodySmall,
-            )
+            ) {
             FilterChip(
                 selected = input.tapTarget == TapTarget.Start,
                 onClick = { input.tapTarget = TapTarget.Start },
@@ -198,25 +195,25 @@ fun PlanSheetContent(
                 enabled = enabled,
                 label = { Text("Destination") },
                 shape = RoundedCornerShape(8.dp),
+                modifier = Modifier.padding(start = 8.dp),
             )
         }
 
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                TitleWithInfo(
+        TitleWithInfo(
                     "Just teleport",
                     "Puts the phone at the start point and keeps it there, standing still, without a route or a " +
                         "drive. Use it to test how an app behaves at one place. While teleported, tap the map to " +
                         "jump to another spot.",
                     bold = false,
                     style = MaterialTheme.typography.titleSmall,
-                )
-                Text(
-                    "Stand still at the start point, no drive.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
+                    below = {
+                        Text(
+                            "Stand still at the start point, no drive.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    },
+                ) {
             FilledTonalButton(onClick = actions::teleport, enabled = enabled && start != null && canTeleport) {
                 Text("Teleport")
             }
