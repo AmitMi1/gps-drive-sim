@@ -26,6 +26,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import io.github.amitmi1.gpsdrivesim.core.GeoPoint
 import io.github.amitmi1.gpsdrivesim.ui.theme.SimColors
 import io.github.amitmi1.gpsdrivesim.ui.theme.SimTheme
+import kotlinx.coroutines.delay
 import org.maplibre.android.MapLibre
 import org.maplibre.android.camera.CameraPosition
 import org.maplibre.android.camera.CameraUpdateFactory
@@ -83,6 +84,9 @@ fun RouteMap(
     val bottomPx = with(density) { bottom.roundToPx() }
     val edgePx = with(density) { EDGE_DP.roundToPx() }
     val pad by rememberUpdatedState(Padding(edgePx, topPx + edgePx, edgePx, bottomPx + edgePx))
+    // Set once the user pans or zooms by hand; from then on the camera stays where they put it,
+    // until a new route or new endpoints are chosen.
+    var userMoved by remember { mutableStateOf(false) }
 
     DisposableEffect(lifecycle, mapView) {
         val observer = LifecycleEventObserver { _, event ->
@@ -110,6 +114,9 @@ fun RouteMap(
             m.setStyle(Style.Builder().fromUri(MAP_STYLE_URL)) { st ->
                 addRouteLayers(st, colors, density.density)
                 style = st
+            }
+            m.addOnCameraMoveStartedListener { reason ->
+                if (reason == MapLibreMap.OnCameraMoveStartedListener.REASON_API_GESTURE) userMoved = true
             }
             m.addOnMapClickListener { latLng ->
                 currentOnTap(GeoPoint(latLng.latitude, latLng.longitude))
@@ -139,30 +146,30 @@ fun RouteMap(
                 )
             } ?: EMPTY,
         )
-        if (route != null && route.size >= 2 && !followCar) {
-            val bounds = LatLngBounds.Builder().includes(route.map { LatLng(it.lat, it.lon) }).build()
-            map?.easeCamera(CameraUpdateFactory.newLatLngBounds(bounds, pad.left, pad.top, pad.right, pad.bottom), 600)
-        }
     }
 
     LaunchedEffect(style, start) { style?.getSourceAs<GeoJsonSource>(SRC_START)?.setGeoJson(pointOrEmpty(start)) }
     LaunchedEffect(style, destination) { style?.getSourceAs<GeoJsonSource>(SRC_DEST)?.setGeoJson(pointOrEmpty(destination)) }
 
-    // Without a route, show the typed endpoints.
-    LaunchedEffect(map, start, destination, route == null) {
+    // The camera shows the route (or, without one, the chosen endpoints) in the part of the map
+    // between the overlays. It fits again when that part changes size, as the sheet opens or
+    // closes, unless the user has moved the map by hand or the camera is following the car.
+    LaunchedEffect(route, start, destination) { userMoved = false }
+    LaunchedEffect(map, style, route, start, destination, topPx, bottomPx, followCar) {
         val m = map ?: return@LaunchedEffect
-        if (route != null) return@LaunchedEffect
-        val pts = listOfNotNull(start, destination)
+        if (style == null || userMoved || (followCar && car != null)) return@LaunchedEffect
+        delay(FIT_DELAY_MS) // let the sheet come to rest first
+        val pts = route?.takeIf { it.size >= 2 } ?: listOfNotNull(start, destination)
         when {
-            pts.size == 2 && pts[0] != pts[1] -> {
+            pts.size >= 2 && pts.first() != pts.last() || pts.size > 2 -> {
                 val bounds = LatLngBounds.Builder().includes(pts.map { LatLng(it.lat, it.lon) }).build()
                 m.easeCamera(CameraUpdateFactory.newLatLngBounds(bounds, pad.left, pad.top, pad.right, pad.bottom), 600)
             }
-            pts.size == 1 -> m.easeCamera(
+            pts.isNotEmpty() -> m.easeCamera(
                 CameraUpdateFactory.newCameraPosition(
                     CameraPosition.Builder()
                         .target(LatLng(pts[0].lat, pts[0].lon))
-                        .zoom(13.0)
+                        .zoom(maxOf(m.cameraPosition.zoom, 13.0))
                         .padding(0.0, pad.top.toDouble(), 0.0, pad.bottom.toDouble())
                         .build(),
                 ),
@@ -198,6 +205,8 @@ fun RouteMap(
 
     AndroidView(factory = { mapView }, modifier = modifier)
 }
+
+private const val FIT_DELAY_MS = 150L
 
 private data class Padding(val left: Int, val top: Int, val right: Int, val bottom: Int)
 
