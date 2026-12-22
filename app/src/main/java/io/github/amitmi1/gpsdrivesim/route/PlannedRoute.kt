@@ -69,11 +69,29 @@ object RouteStore {
         loaded = true
     }
 
-    // Format: "v1\t<source>\t<duration or ->\t<name>" then one "lat,lon[,alt]" line per point.
-    private fun write(file: File, route: PlannedRoute) {
-        val tmp = File(file.parentFile, "$FILE.tmp")
+    private fun write(file: File, route: PlannedRoute) = RouteFile.write(file, route)
+
+    private fun read(file: File): PlannedRoute? = RouteFile.read(file)
+}
+
+/**
+ * The file format of a stored route: a tab-separated header, then one "lat,lon[,alt]" line per
+ * point. v1 (the first app versions): "v1, source, duration or -, name". v2 adds the length and
+ * the time it was stored, so a list of routes can be shown without reading every point:
+ * "v2, source, duration or -, length in m, stored at (ms), name".
+ */
+object RouteFile {
+    class Header(val source: RouteSource, val durationSeconds: Double?, val lengthMeters: Double?, val storedAtMillis: Long?, val name: String)
+
+    fun write(file: File, route: PlannedRoute, storedAtMillis: Long = System.currentTimeMillis()) {
+        file.parentFile?.mkdirs()
+        val tmp = File(file.parentFile, file.name + ".tmp")
         tmp.bufferedWriter().use { w ->
-            w.write("v1\t${route.source}\t${route.estimatedDurationSeconds ?: "-"}\t${route.name.replace('\n', ' ')}\n")
+            w.write(
+                "v2\t${route.source}\t${route.estimatedDurationSeconds ?: "-"}\t" +
+                    String.format(Locale.ROOT, "%.1f", route.lengthMeters) +
+                    "\t$storedAtMillis\t${clean(route.name)}\n",
+            )
             for (p in route.points) {
                 w.write(String.format(Locale.ROOT, "%.7f,%.7f", p.lat, p.lon))
                 if (p.altitude != null) w.write(String.format(Locale.ROOT, ",%.2f", p.altitude))
@@ -83,15 +101,43 @@ object RouteStore {
         if (!tmp.renameTo(file)) throw java.io.IOException("rename failed")
     }
 
-    private fun read(file: File): PlannedRoute? {
+    /** Reads only the first line. */
+    fun readHeader(file: File): Header? {
+        if (!file.exists()) return null
+        val line = file.bufferedReader().use { it.readLine() } ?: return null
+        return parseHeader(line)
+    }
+
+    fun read(file: File): PlannedRoute? {
         if (!file.exists()) return null
         val lines = file.readLines()
-        val header = lines.firstOrNull()?.split('\t', limit = 4) ?: return null
-        if (header.size < 4 || header[0] != "v1") return null
+        val header = lines.firstOrNull()?.let(::parseHeader) ?: return null
         val points = lines.drop(1).filter { it.isNotBlank() }.map { line ->
             val f = line.split(',')
             GeoPoint(f[0].toDouble(), f[1].toDouble(), f.getOrNull(2)?.toDouble())
         }
-        return PlannedRoute(header[3], RouteSource.valueOf(header[1]), points, header[2].toDoubleOrNull())
+        return PlannedRoute(header.name, header.source, points, header.durationSeconds)
     }
+
+    /** Rewrites only the name. */
+    fun rename(file: File, name: String) {
+        val route = read(file) ?: return
+        val at = readHeader(file)?.storedAtMillis ?: System.currentTimeMillis()
+        write(file, PlannedRoute(name, route.source, route.points, route.estimatedDurationSeconds), at)
+    }
+
+    private fun parseHeader(line: String): Header? {
+        val f = line.split('\t')
+        return runCatching {
+            when (f.firstOrNull()) {
+                "v1" -> if (f.size < 4) null else
+                    Header(RouteSource.valueOf(f[1]), f[2].toDoubleOrNull(), null, null, line.split('\t', limit = 4)[3])
+                "v2" -> if (f.size < 6) null else
+                    Header(RouteSource.valueOf(f[1]), f[2].toDoubleOrNull(), f[3].toDoubleOrNull(), f[4].toLongOrNull(), line.split('\t', limit = 6)[5])
+                else -> null
+            }
+        }.getOrNull()
+    }
+
+    private fun clean(name: String) = name.replace('\n', ' ').replace('\t', ' ').replace('\r', ' ')
 }

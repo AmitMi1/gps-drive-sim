@@ -66,6 +66,20 @@ Then:
 The selected route is saved and survives app restarts. Changing the start or destination clears a
 road or straight-line route, so the way to connect the new points is chosen again; a GPX route stays.
 
+### Saved routes, recent drives, GPX export
+
+- **Save** on the route card keeps the route in *Saved routes*; saving the same route twice does not
+  make a second copy.
+- **Recent drives** lists the last 10 routes driven, newest first; driving one again moves it to the top.
+- *Saved routes · Recent drives* opens both lists: *Use* makes a route the selected one (a road or
+  straight-line route also sets its ends as start and destination), *Rename* and *Delete* (with a
+  confirmation) for saved routes, *Save* for recent ones.
+- **Share as GPX** writes the route as a GPX 1.1 track (with elevation when it has one) and opens the
+  Android share sheet. Only the exported file is shared, through a FileProvider.
+
+Routes are stored as small text files in the app's own storage. The route already selected before this
+version is kept as it was.
+
 ### Routing server
 
 The default is the public OSRM demo server, `https://router.project-osrm.org`. Its

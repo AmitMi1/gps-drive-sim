@@ -44,13 +44,17 @@ import io.github.amitmi1.gpsdrivesim.route.PlannedRoute
 import io.github.amitmi1.gpsdrivesim.route.RoutePlanner
 import io.github.amitmi1.gpsdrivesim.route.RouteSource
 import io.github.amitmi1.gpsdrivesim.route.RouteStore
+import io.github.amitmi1.gpsdrivesim.route.RouteLibrary
+import io.github.amitmi1.gpsdrivesim.route.StoredRoute
+import io.github.amitmi1.gpsdrivesim.route.GpxShare
 import io.github.amitmi1.gpsdrivesim.service.DriveSettings
 import io.github.amitmi1.gpsdrivesim.service.SimControls
 import io.github.amitmi1.gpsdrivesim.service.SimPhase
 import io.github.amitmi1.gpsdrivesim.service.SimRepository
 import io.github.amitmi1.gpsdrivesim.service.SimulationService
-import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 @Composable
 fun rememberRouteInputState(): RouteInputState {
@@ -68,6 +72,8 @@ fun MainScreen(theme: ThemeChoice, onThemeChange: (ThemeChoice) -> Unit) {
     val state by SimRepository.state.collectAsStateWithLifecycle()
     val settings by SimControls.settings.collectAsStateWithLifecycle()
     val selected by RouteStore.selected.collectAsStateWithLifecycle()
+    val savedRoutes by RouteLibrary.saved.collectAsStateWithLifecycle()
+    val recentRoutes by RouteLibrary.recent.collectAsStateWithLifecycle()
     val appSettings = remember { AppSettings(context) }
     val scope = rememberCoroutineScope()
     val input = rememberRouteInputState()
@@ -88,15 +94,27 @@ fun MainScreen(theme: ThemeChoice, onThemeChange: (ThemeChoice) -> Unit) {
 
     val running = state.phase == SimPhase.Running || state.phase == SimPhase.Arrived || state.phase == SimPhase.Holding
 
+    // The library reads every stored route's file: off the main thread.
+    LaunchedEffect(Unit) { withContext(Dispatchers.IO) { RouteLibrary.init(context) } }
+    LaunchedEffect(savedRoutes, recentRoutes, selected) {
+        val savedKeys = savedRoutes.map { it.key }.toSet()
+        planUi.saved = savedRoutes.map { it.toEntry(saved = true) }
+        planUi.recent = recentRoutes.map { it.toEntry(saved = it.key in savedKeys) }
+        planUi.routeSaved = selected?.let { RouteLibrary.isSaved(it) } == true
+    }
+    LaunchedEffect(selected) { planUi.notice = null }
+
     // A route made from the start and destination no longer fits once either changes: it goes, so
     // that Route by road / Straight line is chosen again for the new points. A GPX route does not
     // depend on them and stays. Not while driving or teleported, where the points do not plan.
     val currentRoute by rememberUpdatedState(selected)
     val planning by rememberUpdatedState(!running)
     LaunchedEffect(input) {
-        snapshotFlow { input.start to input.destination }.drop(1).collect {
+        // The route restored at start was made for the points restored with it.
+        if (planUi.routeFor == null) planUi.routeFor = input.start to input.destination
+        snapshotFlow { input.start to input.destination }.collect { points ->
             val r = currentRoute
-            if (planning && r != null && r.source != RouteSource.Gpx) {
+            if (planning && r != null && r.source != RouteSource.Gpx && points != planUi.routeFor) {
                 RouteStore.clear(context)
                 planUi.problem = null
             }
@@ -109,6 +127,9 @@ fun MainScreen(theme: ThemeChoice, onThemeChange: (ThemeChoice) -> Unit) {
         setup = readSetup(context)
         val start = startWhenGranted
         if (start != null && setup.hasLocationPermission) {
+            if (start == SimulationService.ACTION_START) {
+                RouteStore.selected.value?.let { r -> scope.launch(Dispatchers.IO) { RouteLibrary.addRecent(context, r) } }
+            }
             ContextCompat.startForegroundService(context, Intent(context, SimulationService::class.java).setAction(start))
         }
         startWhenGranted = null
@@ -165,6 +186,7 @@ fun MainScreen(theme: ThemeChoice, onThemeChange: (ThemeChoice) -> Unit) {
                 val from = input.start ?: return
                 val to = input.destination ?: return
                 saveEndpoints()
+                planUi.routeFor = from to to
                 val url = planUi.serverUrl
                 appSettings.osrmBaseUrl = url
                 planUi.busy = true
@@ -178,10 +200,62 @@ fun MainScreen(theme: ThemeChoice, onThemeChange: (ThemeChoice) -> Unit) {
                 val from = input.start ?: return
                 val to = input.destination ?: return
                 saveEndpoints()
+                planUi.routeFor = from to to
                 applyPlan(RoutePlanner.straightLine(from, to), "Couldn\u2019t make a straight line", gpx = false)
             }
 
             override fun importGpx() = gpxPicker.launch(arrayOf("*/*"))
+
+            override fun saveRoute() {
+                val r = RouteStore.selected.value ?: return
+                scope.launch {
+                    val ok = withContext(Dispatchers.IO) { RouteLibrary.save(context, r) } != null
+                    planUi.notice = if (ok) "Saved. Find it under Saved routes." else "Could not save the route."
+                }
+            }
+
+            override fun shareGpx() {
+                val r = RouteStore.selected.value ?: return
+                planUi.notice = GpxShare.share(context, r)
+            }
+
+            private fun stored(entry: LibraryEntry) =
+                (RouteLibrary.saved.value + RouteLibrary.recent.value).firstOrNull { it.id == entry.id }
+
+            override fun useStored(entry: LibraryEntry) {
+                val e = stored(entry) ?: return
+                scope.launch {
+                    val r = withContext(Dispatchers.IO) { RouteLibrary.load(context, e) }
+                    if (r == null) {
+                        planUi.notice = "Could not read that route."
+                    } else {
+                        if (r.source != RouteSource.Gpx) {
+                            // Show the route's own ends as start and destination.
+                            val a = r.points.first().copy(altitude = null)
+                            val b = r.points.last().copy(altitude = null)
+                            input.set(TapTarget.Start, a)
+                            input.set(TapTarget.Destination, b)
+                            planUi.routeFor = input.start to input.destination
+                            saveEndpoints()
+                        }
+                        RouteStore.select(context, r)
+                        planUi.problem = null
+                    }
+                }
+            }
+
+            override fun saveStored(entry: LibraryEntry) {
+                val e = stored(entry) ?: return
+                scope.launch(Dispatchers.IO) { RouteLibrary.load(context, e)?.let { RouteLibrary.save(context, it) } }
+            }
+
+            override fun renameStored(entry: LibraryEntry, name: String) {
+                scope.launch(Dispatchers.IO) { RouteLibrary.rename(context, entry.id, name) }
+            }
+
+            override fun deleteStored(entry: LibraryEntry) {
+                scope.launch(Dispatchers.IO) { RouteLibrary.delete(context, entry.id) }
+            }
 
             override fun clearRoute() {
                 RouteStore.clear(context)
@@ -284,6 +358,19 @@ fun MainScreen(theme: ThemeChoice, onThemeChange: (ThemeChoice) -> Unit) {
         )
     }
 }
+
+private fun StoredRoute.toEntry(saved: Boolean) = LibraryEntry(
+    id = id,
+    name = name,
+    kind = when (source) {
+        RouteSource.Road -> RouteKind.Road
+        RouteSource.StraightLine -> RouteKind.StraightLine
+        RouteSource.Gpx -> RouteKind.Gpx
+    },
+    lengthMeters = lengthMeters,
+    storedAtMillis = storedAtMillis,
+    saved = saved,
+)
 
 private fun summary(r: PlannedRoute) = RouteSummary(
     name = r.name,

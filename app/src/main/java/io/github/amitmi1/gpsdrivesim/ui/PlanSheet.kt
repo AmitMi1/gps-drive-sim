@@ -17,6 +17,7 @@ import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
@@ -109,6 +110,14 @@ class PlanUiState(serverUrl: String) {
     var results by mutableStateOf<List<Place>>(emptyList())
     var searchMessage by mutableStateOf<String?>(null)
     var serverUrl by mutableStateOf(serverUrl)
+    var saved by mutableStateOf<List<LibraryEntry>>(emptyList())
+    var recent by mutableStateOf<List<LibraryEntry>>(emptyList())
+    /** The selected route is among the saved ones. */
+    var routeSaved by mutableStateOf(false)
+    /** A short note after Save or Share, e.g. a failure. */
+    var notice by mutableStateOf<String?>(null)
+    /** The start and destination the selected road or straight-line route was made for. */
+    var routeFor: Pair<GeoPoint?, GeoPoint?>? = null
 
     /** After a place is chosen: the search has done its job, so its text and results go. */
     fun clearSearch() {
@@ -119,7 +128,11 @@ class PlanUiState(serverUrl: String) {
 }
 
 /** What the plan sheet asks the screen to do. */
-interface PlanActions {
+interface PlanActions : LibraryActions {
+    /** Saves the selected route to the library. */
+    fun saveRoute()
+    /** Exports the selected route as a GPX file and opens the share sheet. */
+    fun shareGpx()
     fun search()
     fun routeByRoad()
     fun straightLine()
@@ -175,7 +188,17 @@ fun PlanSheetContent(
             )
         }
 
-        route?.let { RouteCard(it) }
+        route?.let { RouteCard(it, saved = ui.routeSaved, enabled = enabled, onSave = actions::saveRoute, onShare = actions::shareGpx) }
+        ui.notice?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+
+        var libraryOpen by rememberSaveable { mutableStateOf(false) }
+        OutlinedButton(onClick = { libraryOpen = true }, enabled = enabled, modifier = Modifier.fillMaxWidth()) {
+            Text(
+                if (ui.saved.isEmpty() && ui.recent.isEmpty()) "Saved routes and recent drives"
+                else "Saved routes (${ui.saved.size}) · Recent drives (${ui.recent.size})",
+            )
+        }
+        if (libraryOpen) RouteLibrarySheet(ui.saved, ui.recent, actions) { libraryOpen = false }
 
         PlaceSearch(enabled, input, ui, actions)
 
@@ -270,7 +293,7 @@ fun PlanSheetContent(
 }
 
 @Composable
-private fun RouteCard(r: RouteSummary) {
+private fun RouteCard(r: RouteSummary, saved: Boolean, enabled: Boolean, onSave: () -> Unit, onShare: () -> Unit) {
     SheetCard {
         Text(r.name, style = MaterialTheme.typography.titleSmall, maxLines = 2)
         Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
@@ -295,6 +318,10 @@ private fun RouteCard(r: RouteSummary) {
             style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.primary,
         )
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            TextButton(onClick = onSave, enabled = enabled && !saved) { Text(if (saved) "Saved" else "Save") }
+            TextButton(onClick = onShare, enabled = enabled) { Text("Share as GPX") }
+        }
     }
 }
 
