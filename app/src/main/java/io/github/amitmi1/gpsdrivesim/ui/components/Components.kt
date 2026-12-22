@@ -1,5 +1,11 @@
 package io.github.amitmi1.gpsdrivesim.ui.components
 
+import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.material3.Icon
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.vector.addPathNodes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -172,11 +178,24 @@ fun PlaybackBar(
         OutlinedIconButton(
             onClick = onRestart,
             modifier = Modifier.size(52.dp).semantics { contentDescription = "Restart the drive from the start" },
+            // Same outline and colour as the Stop button beside it.
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+            colors = IconButtonDefaults.outlinedIconButtonColors(contentColor = MaterialTheme.colorScheme.primary),
         ) {
-            Text("↺", fontSize = 22.sp)
+            Icon(RestartIcon, contentDescription = null, modifier = Modifier.size(24.dp))
         }
     }
 }
+
+/** Material's "restart" symbol (an arrow circling back), drawn as a vector so it sits centred at any font. */
+private val RestartIcon: ImageVector = ImageVector.Builder("Restart", 24.dp, 24.dp, 24f, 24f).addPath(
+    pathData = addPathNodes(
+        "M12,5V2L8,6l4,4V7c3.31,0 6,2.69 6,6c0,2.97 -2.16,5.43 -5,5.91v2.02c3.95,-0.49 7,-3.85 7,-7.93" +
+            "C20,8.58 16.42,5 12,5z M6,13c0,-1.65 0.67,-3.15 1.76,-4.24L6.34,7.34C4.9,8.79 4,10.79 4,13" +
+            "c0,4.08 3.05,7.44 7,7.93v-2.02C8.17,18.43 6,15.97 6,13z",
+    ),
+    fill = SolidColor(Color.Black),
+).build()
 
 /** A big number with its unit, e.g. "87 km/h", and a small label above it. */
 @Composable
