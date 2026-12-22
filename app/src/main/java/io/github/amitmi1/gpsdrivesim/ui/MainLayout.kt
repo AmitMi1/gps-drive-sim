@@ -1,5 +1,16 @@
 package io.github.amitmi1.gpsdrivesim.ui
 
+import io.github.amitmi1.gpsdrivesim.ui.theme.ThemeChoice
+import androidx.compose.ui.graphics.vector.addPathNodes
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.Color
+import androidx.compose.material3.Icon
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.clickable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animate
@@ -116,6 +127,8 @@ fun MainLayout(
     onExpandedChange: (Boolean) -> Unit,
     followCar: Boolean,
     onFollowCarChange: (Boolean) -> Unit,
+    theme: ThemeChoice = ThemeChoice.System,
+    onThemeChange: (ThemeChoice) -> Unit = {},
     map: @Composable (top: Dp, bottom: Dp) -> Unit,
 ) {
     val density = LocalDensity.current
@@ -166,7 +179,9 @@ fun MainLayout(
                         label = { Text("Follow car") },
                         colors = FilterChipDefaults.filterChipColors(containerColor = MaterialTheme.colorScheme.surface),
                     )
+                    Spacer(Modifier.width(8.dp))
                 }
+                ThemeMenu(theme, onThemeChange)
             }
         }
 
@@ -235,6 +250,44 @@ fun MainLayout(
 }
 
 private const val MAX_SHEET_FRACTION = 0.7f
+
+/** A small round button over the map that picks the app's look: system default, light or dark. */
+@Composable
+private fun ThemeMenu(theme: ThemeChoice, onThemeChange: (ThemeChoice) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        Surface(
+            onClick = { open = true },
+            shape = CircleShape,
+            color = MaterialTheme.colorScheme.surface,
+            contentColor = MaterialTheme.colorScheme.onSurface,
+            shadowElevation = 2.dp,
+            modifier = Modifier.size(40.dp).semantics { contentDescription = "Appearance: ${theme.label}" },
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(ContrastIcon, contentDescription = null, modifier = Modifier.size(22.dp))
+            }
+        }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            ThemeChoice.entries.forEach { choice ->
+                DropdownMenuItem(
+                    text = { Text(choice.label) },
+                    onClick = { onThemeChange(choice); open = false },
+                    trailingIcon = { if (choice == theme) Text("✓", color = MaterialTheme.colorScheme.primary) },
+                )
+            }
+        }
+    }
+}
+
+/** Material's "contrast" symbol, a half-filled circle: the usual sign for light and dark. */
+private val ContrastIcon: ImageVector = ImageVector.Builder("Contrast", 24.dp, 24.dp, 24f, 24f).addPath(
+    pathData = addPathNodes(
+        "M12,22c5.52,0 10,-4.48 10,-10S17.52,2 12,2S2,6.48 2,12S6.48,22 12,22zM13,4.07c3.94,0.49 7,3.85 7,7.93" +
+            "s-3.05,7.44 -7,7.93V4.07z",
+    ),
+    fill = SolidColor(Color.Black),
+).build()
 
 @Composable
 private fun DriveTabsSection(state: SimState, settings: DriveSettings, setup: SetupStatus, readBack: ReadBack?, actions: ScreenActions) {

@@ -1,7 +1,6 @@
 package io.github.amitmi1.gpsdrivesim.ui.components
 
 import androidx.compose.material3.IconButtonDefaults
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.material3.Icon
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -179,7 +178,7 @@ fun PlaybackBar(
             onClick = onRestart,
             modifier = Modifier.size(52.dp).semantics { contentDescription = "Restart the drive from the start" },
             // Same outline and colour as the Stop button beside it.
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+            border = ButtonDefaults.outlinedButtonBorder(enabled = true),
             colors = IconButtonDefaults.outlinedIconButtonColors(contentColor = MaterialTheme.colorScheme.primary),
         ) {
             Icon(RestartIcon, contentDescription = null, modifier = Modifier.size(24.dp))

@@ -37,6 +37,7 @@ import io.github.amitmi1.gpsdrivesim.core.GeoPoint
 import io.github.amitmi1.gpsdrivesim.core.Scenario
 import io.github.amitmi1.gpsdrivesim.core.SearchResult
 import io.github.amitmi1.gpsdrivesim.route.AppSettings
+import io.github.amitmi1.gpsdrivesim.ui.theme.ThemeChoice
 import io.github.amitmi1.gpsdrivesim.route.PlanResult
 import io.github.amitmi1.gpsdrivesim.route.PlannedRoute
 import io.github.amitmi1.gpsdrivesim.route.RoutePlanner
@@ -60,7 +61,7 @@ fun rememberRouteInputState(): RouteInputState {
 
 /** The app's one screen: wires [MainLayout] to Android (permissions, settings, routing, the service). */
 @Composable
-fun MainScreen() {
+fun MainScreen(theme: ThemeChoice, onThemeChange: (ThemeChoice) -> Unit) {
     val context = LocalContext.current
     val state by SimRepository.state.collectAsStateWithLifecycle()
     val settings by SimControls.settings.collectAsStateWithLifecycle()
@@ -239,6 +240,8 @@ fun MainScreen() {
         onExpandedChange = { expanded = it },
         followCar = followCar,
         onFollowCarChange = { followCar = it },
+        theme = theme,
+        onThemeChange = onThemeChange,
     ) { top, bottom ->
         RouteMap(
             modifier = Modifier.fillMaxSize(),

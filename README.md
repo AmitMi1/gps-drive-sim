@@ -23,7 +23,8 @@ nothing to hide that.
 One screen: a full-screen map with one bottom sheet that changes with the drive. The sheet is a drawer:
 it follows the finger, from the handle or from anywhere in its content (pull down at the top of the
 content to close it, push up to open it), and snaps open or collapsed when you let go. Fully open it takes at most 70% of the screen, so part of the
-map always stays in view; longer content scrolls inside it. Tapping the
+map always stays in view; longer content scrolls inside it. The round button at the top right picks the look: system default,
+light or dark (the map itself stays light). Tapping the
 handle also toggles it.
 
 - **Setup** (until the app is the mock location app and has location permission): a checklist with one

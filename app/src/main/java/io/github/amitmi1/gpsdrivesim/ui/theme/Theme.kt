@@ -166,3 +166,17 @@ fun GpsDriveSimTheme(dark: Boolean = isSystemInDarkTheme(), content: @Composable
         )
     }
 }
+
+/** The app's look: follow the phone's setting, or always light, or always dark. */
+enum class ThemeChoice(val label: String) {
+    System("System default"),
+    Light("Light"),
+    Dark("Dark");
+
+    @Composable
+    fun isDark(): Boolean = when (this) {
+        System -> isSystemInDarkTheme()
+        Light -> false
+        Dark -> true
+    }
+}
