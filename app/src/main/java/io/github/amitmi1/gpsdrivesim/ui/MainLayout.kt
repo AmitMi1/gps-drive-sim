@@ -129,7 +129,9 @@ fun MainLayout(
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val sheet = rememberSheetState()
         val gap = with(density) { 8.dp.toPx() }
-        sheet.maxPx = (constraints.maxHeight - topPx - gap).coerceAtLeast(0f)
+        // Even fully open, the sheet leaves part of the map in view: at most 60% of the screen,
+        // and never under the top overlays. Longer content scrolls inside it.
+        sheet.maxPx = minOf(constraints.maxHeight * MAX_SHEET_FRACTION, constraints.maxHeight - topPx - gap).coerceAtLeast(0f)
         sheet.minPeekPx = with(density) { 132.dp.toPx() }
         sheet.usesMeasuredPeek = mode == SheetMode.Drive || mode == SheetMode.Hold
         sheet.insetsPx = WindowInsets.navigationBars.getBottom(density)
@@ -232,6 +234,8 @@ fun MainLayout(
     }
 }
 
+private const val MAX_SHEET_FRACTION = 0.6f
+
 @Composable
 private fun DriveTabsSection(state: SimState, settings: DriveSettings, setup: SetupStatus, readBack: ReadBack?, actions: ScreenActions) {
     var tab by rememberSaveable { mutableStateOf(DriveTab.Drive) }
@@ -252,8 +256,8 @@ private fun DriveTabsSection(state: SimState, settings: DriveSettings, setup: Se
 
 /**
  * A bottom sheet that follows the finger: drag the handle, or scroll its content, to move it
- * between collapsed (a peek of the content) and open (all of it, up to the space below the top
- * overlays). On release it snaps to the nearer one, or the one a fling points to.
+ * between collapsed (a peek of the content) and open (all of it, up to 60% of the screen, so part
+ * of the map always shows). On release it snaps to the nearer one, or the one a fling points to.
  */
 @Stable
 private class SheetState(private val scope: CoroutineScope) {
